@@ -661,7 +661,7 @@ test("prepared campaign survives offline reload, captures attachments and synchr
   assert.equal(finalized[0].data.result, 'PASS');
   assert.ok(finalized[0].evidence_id);
   // A later shared edit must surface both versions and require a real choice.
-  await page.eval(`document.querySelectorAll('#campaign-work-procedures [data-procedure]')[1].click()`);
+  await page.eval(`document.querySelector('#campaign-work-procedures [data-procedure="patrol/check-1"]').click()`);
   await page.waitFor(`document.getElementById('campaign-draft-form').elements.procedure_ref.value === 'patrol/check-1'`);
   await page.eval(`document.getElementById('campaign-work-sync').click()`);
   await page.waitFor(`!document.getElementById('campaign-work-sync').disabled`);
@@ -737,7 +737,8 @@ test("prepared campaigns expose full paginated history online and label the offl
   await page.waitFor(`document.getElementById('campaign-work-title').textContent === '${e.name}' && !document.getElementById('campaign-work-prepare').disabled`);
   await page.eval(`document.getElementById('campaign-work-prepare').click()`);
   await page.waitFor(`document.getElementById('campaign-offline-status').textContent.startsWith('Prepared ')`);
-  await page.eval(`document.querySelector('#campaign-work-procedures [data-procedure]').click()`);
+  await page.eval(`document.querySelector('#campaign-work-progress [data-progress-filter="exercised"]').click()`);
+  await page.eval(`document.querySelector('#campaign-work-procedures [data-procedure="patrol/display"]').click()`);
   await page.waitFor(`document.querySelectorAll('#campaign-attempt-list [data-attempt-id]').length === 25`);
   await page.eval(`document.getElementById('campaign-attempt-next').click()`);
   await page.waitFor(`document.querySelectorAll('#campaign-attempt-list [data-attempt-id]').length === 5`);
@@ -745,7 +746,9 @@ test("prepared campaigns expose full paginated history online and label the offl
   await page.offline(true);
   await page.goto(url);
   await page.waitFor(`document.querySelector('#campaign-work-procedures [data-procedure]')`);
-  await page.eval(`document.querySelector('#campaign-work-procedures [data-procedure]').click()`);
+  await page.eval(`document.querySelector('#campaign-work-procedures [data-procedure="patrol/display"]') || document.querySelector('#campaign-work-progress [data-progress-filter="exercised"]').click()`);
+  await page.waitFor(`document.querySelector('#campaign-work-procedures [data-procedure="patrol/display"]')`);
+  await page.eval(`document.querySelector('#campaign-work-procedures [data-procedure="patrol/display"]').click()`);
   await page.waitFor(`document.getElementById('campaign-attempt-list-status').textContent.startsWith('Offline:')`);
   assert.equal(await page.eval(`document.querySelectorAll('#campaign-attempt-list [data-attempt-id]').length`), 1);
   await page.offline(false);
