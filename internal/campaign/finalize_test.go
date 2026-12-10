@@ -40,3 +40,21 @@ func TestFinalizationValidation(t *testing.T) {
 		})
 	}
 }
+
+func TestFinalizationSkipsPartlyExecutedProcedure(t *testing.T) {
+	p := &Procedure{Blocks: []Block{{Check: &Check{ID: "a"}}, {Check: &Check{ID: "b"}}, {Check: &Check{ID: "c"}}}}
+	draft := func(outcomes ...string) DraftData {
+		d := DraftData{Repo: "repo", Branch: "main", RCSRef: "actual", Result: "SKIPPED", Notes: "ran out of time", Answers: map[string]json.RawMessage{}}
+		for i, outcome := range outcomes {
+			d.Answers[string(rune('a'+i))], _ = json.Marshal(map[string]string{"outcome": outcome, "reason": "no time"})
+		}
+		return d
+	}
+
+	if err := ValidateFinalization(p, draft("PASS", "FAIL", "NOT_EXECUTED")); err != nil {
+		t.Fatalf("partly executed procedure must be SKIPPED-able: %v", err)
+	}
+	if err := ValidateFinalization(p, draft("PASS", "PASS", "FAIL")); err == nil {
+		t.Fatal("SKIPPED without any unexecuted check must be rejected")
+	}
+}

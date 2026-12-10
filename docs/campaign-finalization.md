@@ -14,9 +14,14 @@ procedure reference, type, tags, and result through the existing Search view.
 1. Start or resume an attempt and record answers and actual software context.
    Required fields have a red asterisk; invalid or missing required values have
    a red border. Requirements update with the chosen result (for example, notes
-   are required for SKIPPED and a check reason for NOT_EXECUTED). Individual
-   checks do not implicitly select an overall result. Incomplete work can still
-   be saved with **Save draft**; there is no separate required-field list.
+   are required for SKIPPED and a check reason for NOT_EXECUTED). Each check is
+   one row with **Passed**, **Failed** and **Not run**; its reason field appears
+   for a failed or unrun check. In a procedure with checks the overall result
+   follows from them once every check has an outcome: all passed is PASS, any
+   failed is FAIL, otherwise SKIPPED. A one-line summary replaces the four
+   choices; **Change** picks another result by hand (for example ERROR), and
+   **Use result from checks** returns to the computed one. Incomplete work can
+   still be saved with **Save draft**; there is no separate required-field list.
 2. Set the **actual finish time** using **Now**, **Created** (the attempt's
    original creation time), or **Pick date**, which opens a compact UTC date/time
    picker beneath the buttons. **Done** closes the picker. All three actions
@@ -53,8 +58,9 @@ reason. Bound result fields use the attempt's result, never a second answer.
   must explain any omitted required inputs or an assessment with no failed check.
 - **ERROR:** tester notes explain the infrastructure/precondition failure and
   omitted required inputs. Reached check outcomes are retained.
-- **SKIPPED:** all checks are NOT_EXECUTED and tester notes explain why the test
-  was deliberately not run. Required measurements need not be invented.
+- **SKIPPED:** the procedure was not completely run: at least one check is
+  NOT_EXECUTED, performed checks keep their outcome, and tester notes explain
+  why. Required measurements need not be invented.
 
 This preserves the existing result enum. Check counts describe observed progress,
 not a percentage of capability or automatic requirement fulfillment.

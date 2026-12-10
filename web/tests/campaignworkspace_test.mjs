@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { campaignProgress, fuzzyMatch, procedureState, filteredProcedures, toggleProgressFilter, campaignProgressHTML } from "../static/campaignworkspace.js";
+import { campaignProgress, fuzzyMatch, procedureState, filteredProcedures, toggleProgressFilter, campaignProgressHTML, checkProgressHTML, softwareChangeText } from "../static/campaignworkspace.js";
 
 test("campaign progress keeps skips and unfinished retries distinct from exercised procedures", () => {
   assert.deepEqual(campaignProgress([
@@ -76,4 +76,21 @@ test("default procedure view hides exercised and skipped results while retaining
   assert.deepEqual(refs(exercised), ["passed", "failed", "error", "retry", "local"]);
   assert.deepEqual(refs(toggleProgressFilter(exercised, "exercised")), refs(null));
   assert.deepEqual(filteredProcedures(rows, "passed", null, local), []);
+});
+
+test("check progress shows assessed of total checks and nothing without checks", () => {
+  const html = checkProgressHTML({ total: 7, passed: 3, failed: 1, not_executed: 1 });
+  assert.ok(html.includes(">5/7<"));
+  assert.ok(html.includes("3 passed, 1 failed, 1 not run"));
+  assert.equal(checkProgressHTML(undefined), "");
+});
+
+test("the latest software change names old and new software and keeps earlier procedures", () => {
+  const text = softwareChangeText([
+    { branch: "main", rcs_ref: "abc1234", previous_branch: "main", previous_rcs_ref: "abb49e6", actor: "bob", changed_at: "2026-11-26T11:40:00Z" },
+    { branch: "main", rcs_ref: "abb49e6", previous_branch: "dev", previous_rcs_ref: "1111111", actor: "amy", changed_at: "2026-11-26T08:00:00Z" },
+  ]);
+  assert.ok(text.includes("by bob: abb49e6 → main · abc1234"));
+  assert.ok(text.includes("2 changes"));
+  assert.equal(softwareChangeText(undefined), "");
 });
