@@ -126,6 +126,35 @@ func TestSharedCampaignCloseReopenPreservesWork(t *testing.T) {
 	assert.Equal(t, 3, e.Procedures[0].Attempts)
 }
 
+func TestSharedCampaignClosureFillsClearedProductContext(t *testing.T) {
+	ctx := context.Background()
+	s, e := executionFixture(t)
+	a, _, err := s.StartExecutionAttempt(ctx, e.ID, uuid.New(), "patrol/display", "alice")
+	require.NoError(t, err)
+	data := a.Data
+	data.Branch = ""
+	data.RCSRef = ""
+	data.Answers["visible"] = json.RawMessage(`{"outcome":"PASS"}`)
+	_, err = s.SaveAttempt(ctx, a.ID, "alice", a.Revision, uuid.New(), data, testBlobStore)
+	require.NoError(t, err)
+	e, err = s.GetExecution(ctx, e.ID)
+	require.NoError(t, err)
+
+	closed, err := s.SetExecutionClosed(ctx, e.ID, e.Revision, true, "bob")
+
+	require.NoError(t, err)
+	require.NotNil(t, closed.ClosedAt)
+	a, err = s.GetAttempt(ctx, a.ID, "bob")
+	require.NoError(t, err)
+	require.NotNil(t, a.EvidenceID)
+	assert.Equal(t, e.Branch, a.Data.Branch)
+	assert.Equal(t, e.RCSRef, a.Data.RCSRef)
+	assert.JSONEq(t, `{"outcome":"PASS"}`, string(a.Data.Answers["visible"]))
+	ev := decodeJSON[model.Evidence](t, getJSON(t, "/api/v1/evidence/"+a.EvidenceID.String()))
+	assert.Equal(t, e.Branch, ev.Branch)
+	assert.Equal(t, e.RCSRef, ev.RCSRef)
+}
+
 func TestSharedCampaignAttemptContextOverride(t *testing.T) {
 	ctx := context.Background()
 	s, e := executionFixture(t)
