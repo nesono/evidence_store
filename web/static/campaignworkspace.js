@@ -11,6 +11,29 @@ export function campaignProgress(procedures = []) {
     unfinished: procedures.filter(p => p.draft_id || !p.latest_id).length };
 }
 
+// A bar and "assessed/total" for the checks of a procedure: green passed, red
+// failed, grey not run; the remainder is still open.
+export function checkProgressHTML(checks) {
+  if (!checks?.total) return "";
+  const { total, passed, failed, not_executed: notRun } = checks;
+  const assessed = passed + failed + notRun;
+  const share = (n) => `${(n / total * 100).toFixed(1)}%`;
+  const label = `${assessed} of ${total} checks assessed: ${passed} passed, ${failed} failed, ${notRun} not run`;
+  return `<span class="check-progress" role="img" aria-label="${label}" title="${label}"><span class="check-progress-bar">` +
+    `<span class="check-progress-passed" style="width:${share(passed)}"></span><span class="check-progress-failed" style="width:${share(failed)}"></span>` +
+    `<span class="check-progress-not-run" style="width:${share(notRun)}"></span></span><span class="check-progress-count">${assessed}/${total}</span></span>`;
+}
+
+// The latest software change of a campaign as one line, e.g. "Software changed 12:40 by bob: abb49e6 → abc1234".
+export function softwareChangeText(changes) {
+  const latest = changes?.[0];
+  if (!latest) return "";
+  const when = new Date(latest.changed_at).toLocaleString([], { dateStyle: "short", timeStyle: "short" });
+  const from = latest.previous_branch === latest.branch ? latest.previous_rcs_ref : `${latest.previous_branch} · ${latest.previous_rcs_ref}`;
+  const more = changes.length > 1 ? ` (${changes.length} changes in this campaign)` : "";
+  return `Software changed ${when} by ${latest.actor}: ${from} → ${latest.branch} · ${latest.rcs_ref}. Procedures started earlier keep their software.${more}`;
+}
+
 export function procedureState(procedure, local) {
   if (local?.local_pending || procedure.draft_id) return { kind: "started", label: local?.local_complete ? "Completed locally, waiting to synchronize" : "In progress" };
   const results = { PASS: ["passed", "Passed"], FAIL: ["failed", "Failed"], SKIPPED: ["skipped", "Skipped"], ERROR: ["error", "Error"] };
@@ -160,6 +183,8 @@ export function mountCampaignWorkspace(root, me, drafts, packages, offline) {
     message("campaign-work-title", execution.name);
     message("campaign-work-state", execution.closed_at ? "Completed" : "Open");
     message("campaign-work-context", `${execution.repo} · ${execution.branch} · ${execution.rcs_ref}`);
+    message("campaign-software-history", softwareChangeText(execution.context_changes));
+    el("campaign-software-change").hidden = !writable || !!execution.closed_at || localView;
     el("campaign-work-progress").innerHTML = campaignProgressHTML(execution, progressFilter, localAttempts);
     el("campaign-work-close").textContent = execution.closed_at ? "Reopen campaign" : "Finish campaign";
     el("campaign-work-close").hidden = !writable;
@@ -168,7 +193,7 @@ export function mountCampaignWorkspace(root, me, drafts, packages, offline) {
     el("campaign-work-sync").disabled = syncing || !!offlineUnavailable;
     el("campaign-work-procedures").innerHTML = visibleProcedures().map(p => {
       const state = procedureState(p, localAttempts.get(p.procedure_ref));
-      return `<li><button type="button" class="campaign-run campaign-procedure-run${selected === p.procedure_ref ? " selected" : ""}" data-procedure="${esc(p.procedure_ref)}" aria-pressed="${selected === p.procedure_ref}" title="${esc(p.title)} · ${esc(state.label)}${p.attempts > 1 ? ` · ${p.attempts} attempts` : ""}"><span class="procedure-state procedure-state-${state.kind}" role="img" aria-label="${esc(state.label)}"></span><span class="campaign-procedure-label"><strong>${esc(p.title)}</strong><small>${esc(p.procedure_ref)}</small></span></button></li>`;
+      return `<li><button type="button" class="campaign-run campaign-procedure-run${selected === p.procedure_ref ? " selected" : ""}" data-procedure="${esc(p.procedure_ref)}" aria-pressed="${selected === p.procedure_ref}" title="${esc(p.title)} · ${esc(state.label)}${p.attempts > 1 ? ` · ${p.attempts} attempts` : ""}"><span class="procedure-state procedure-state-${state.kind}" role="img" aria-label="${esc(state.label)}"></span><span class="campaign-procedure-label"><strong>${esc(p.title)}</strong><small>${esc(p.procedure_ref)}</small>${checkProgressHTML(p.checks)}</span></button></li>`;
     }).join("") || '<li class="empty-state">No matching procedures.</li>';
     const visible = visibleProcedures();
     const index = visible.findIndex(p => p.procedure_ref === selected);
@@ -178,6 +203,25 @@ export function mountCampaignWorkspace(root, me, drafts, packages, offline) {
     el("campaign-work-history").hidden = !selected;
     drafts.updateExecution(execution);
   }
+  el("campaign-software-change").addEventListener("click", () => {
+    const form = el("campaign-software-form");
+    form.elements.branch.value = execution.branch;
+    form.elements.rcs_ref.value = "";
+    form.hidden = false;
+    form.elements.rcs_ref.focus();
+  });
+  el("campaign-software-cancel").addEventListener("click", () => { el("campaign-software-form").hidden = true; });
+  el("campaign-software-form").addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const form = event.target;
+    try {
+      execution = await request(`/campaign-executions/${execution.id}/context`, "PUT",
+        { revision: execution.revision, branch: form.elements.branch.value, rcs_ref: form.elements.rcs_ref.value });
+      form.hidden = true;
+      message("campaign-work-status", "Software changed. Procedures you start from now on use it.");
+      paint();
+    } catch (error) { message("campaign-work-status", `Software not changed: ${error.message}. Refresh the campaign and retry.`); }
+  });
   async function refresh() {
     if (!execution) return;
     const id = execution.id;

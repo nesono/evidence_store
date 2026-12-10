@@ -187,6 +187,7 @@ func New(cfg *config.Config, pool *pgxpool.Pool, blobs blob.Store, sso SSO) *Ser
 		r.With(auth.Require(auth.PermEvidenceRead)).Get("/campaign-executions/{id}", campaignAPI.GetExecution)
 		r.With(auth.Require(auth.PermEvidenceWrite)).Post("/campaign-executions", campaignAPI.CreateExecution)
 		r.With(auth.Require(auth.PermEvidenceWrite)).Put("/campaign-executions/{id}/state", campaignAPI.SetExecutionClosed)
+		r.With(auth.Require(auth.PermEvidenceWrite)).Put("/campaign-executions/{id}/context", campaignAPI.SetExecutionContext)
 
 		// Declaring that one branch inherits another's evidence rewrites what
 		// the store answers about code nobody tested. DESIGN.md section 8 has

@@ -5,7 +5,32 @@ import { resolveAssetImages } from "./campaignview.js";
 import { hydrateImages, releaseImages } from "./images.js";
 import { mountFinishTime } from "./finishtime.js";
 import { mountDraftManual, readManualMetadata } from "./draftmanual.js";
-import { finalizationBlockers } from "./finalizationcheck.js";
+import { derivedResult, finalizationBlockers } from "./finalizationcheck.js";
+
+// Long reference text in an instruction (a level-3 section up to the next heading
+// of level 1-3) folds behind its heading, so the checks stay close together.
+export function foldInstructionSections(container) {
+  for (const heading of container.querySelectorAll(".test-log h3")) {
+    const details = document.createElement("details");
+    details.className = "instruction-section";
+    const summary = document.createElement("summary");
+    const hint = document.createElement("span");
+    hint.className = "instruction-hint";
+    hint.textContent = "Show details";
+    const title = document.createElement("span");
+    title.append(...heading.childNodes);
+    summary.append(hint, title);
+    details.append(summary);
+    details.addEventListener("toggle", () => { hint.textContent = details.open ? "Hide details" : "Show details"; });
+    let next = heading.nextSibling;
+    while (next && !/^H[1-3]$/.test(next.nodeName)) {
+      const current = next;
+      next = next.nextSibling;
+      details.append(current);
+    }
+    heading.replaceWith(details);
+  }
+}
 
 export function draftControlsHTML(procedure, data, descriptionPath, assets) {
   return procedure.blocks
@@ -16,16 +41,19 @@ export function draftControlsHTML(procedure, data, descriptionPath, assets) {
         id = `draft-input-${i}`;
       const value = data.answers[f.id];
       const attrs = `id="${id}" data-answer="${esc(f.id)}"${f.required && !b.check ? ' data-completion-required="true"' : ""}`;
-      if (b.check)
-        return `<div class="campaign-control campaign-check"><p class="campaign-check-scope">Individual check</p>
-      <label for="${id}">${esc(f.label)} <small>(required to finalize)</small></label>
-      <select ${attrs} data-type="check" aria-required="true" aria-describedby="${id}-scope">${optionsHTML(["PASS", "FAIL", "NOT_EXECUTED"], value?.outcome, {
-        "": "This check: not answered", PASS: "This check: passed", FAIL: "This check: failed", NOT_EXECUTED: "This check: not executed",
-      })}</select>
-      <small id="${id}-scope">Applies only to this check, not to the whole procedure.</small>
-      <label for="${id}-reason">Reason / observation <small>(required when NOT_EXECUTED)</small></label><input id="${id}-reason" data-reason="${esc(f.id)}" value="${esc(value?.reason || "")}"></div>`;
+      if (b.check) {
+        const outcome = value?.outcome || "";
+        const buttons = [["PASS", "Passed"], ["FAIL", "Failed"], ["NOT_EXECUTED", "Not run"]]
+          .map(([v, text]) => `<button type="button" class="check-outcome check-outcome-${v.toLowerCase()}" data-outcome="${v}" aria-pressed="${v === outcome}">${text}</button>`)
+          .join("");
+        return `<div class="campaign-control campaign-check">
+      <span class="campaign-check-label" id="${id}-label">${esc(f.label)}</span>
+      <span class="check-outcomes" role="group" aria-labelledby="${id}-label">${buttons}</span>
+      <select ${attrs} data-type="check" hidden aria-hidden="true" tabindex="-1">${optionsHTML(["PASS", "FAIL", "NOT_EXECUTED"], outcome)}</select>
+      <label class="check-reason" for="${id}-reason"${showReason(outcome, value?.reason) ? "" : " hidden"}>Reason / observation <small>(required when not run)</small><input id="${id}-reason" data-reason="${esc(f.id)}" value="${esc(value?.reason || "")}"></label></div>`;
+      }
       if (f.bind)
-        return `<p>Record the verdict for the whole attempt in <strong>Overall procedure result</strong> below.</p>`;
+        return `<p>The <strong>Overall procedure result</strong> below follows from the checks.</p>`;
       let input;
       if (f.type === "choice")
         input = `<select ${attrs} data-type="choice">${optionsHTML(f.options, value)}</select>`;
@@ -38,6 +66,11 @@ export function draftControlsHTML(procedure, data, descriptionPath, assets) {
       return `<div class="campaign-control"><label for="${id}">${esc(f.label)}${f.required ? " (required for PASS; otherwise explain omission in notes)" : ""}</label>${input}</div>`;
     })
     .join("");
+}
+
+// The reason field only takes space when it is needed or already holds text.
+function showReason(outcome, reason) {
+  return outcome === "FAIL" || outcome === "NOT_EXECUTED" || Boolean(reason);
 }
 
 function optionsHTML(options, value, labels = {}) {
@@ -132,6 +165,8 @@ export function mountCampaignDrafts(root, me, offline) {
   let context = null,
     attempt = null,
     dirty = false,
+    // Set once the tester picks an overall result that differs from the one the checks imply.
+    manualResult = false,
     busy = false,
     pendingCreate = null,
     pendingSave = null,
@@ -229,6 +264,7 @@ export function mountCampaignDrafts(root, me, offline) {
       form.elements.namedItem(name).value = row.data[name] || "";
     for (const radio of form.querySelectorAll('[name="result"]'))
       radio.checked = radio.value === row.data.result;
+    manualResult = Boolean(row.data.result) && row.data.result !== derivedResult(scenario.procedure, row.data.answers || {});
     manual.restore(row, scenario.definition, context.execution);
     el("draft-software-context").querySelector("p").textContent = context.execution
       ? "Defaults from this campaign. Overrides apply only to this attempt; changed fields are highlighted in yellow."
@@ -269,6 +305,7 @@ export function mountCampaignDrafts(root, me, offline) {
     link.href = row.evidence_id
       ? `/?detail=${encodeURIComponent(row.evidence_id)}&view=record`
       : "#";
+    foldInstructionSections(el("campaign-draft-controls"));
     if (row.finalized_at && !row.evidence_id)
       el("campaign-draft-controls").replaceChildren();
     setBusy(busy);
@@ -477,13 +514,51 @@ export function mountCampaignDrafts(root, me, offline) {
     if (target === "save") return el("campaign-draft-save");
     if (target === "finished") return el("campaign-finished-at");
     if (target === "result") return form.querySelector('[name="result"]');
-    if (target.startsWith("answer:")) return [...form.querySelectorAll("[data-answer]")].find(input => input.dataset.answer === target.slice(7));
+    if (target.startsWith("answer:")) {
+      const input = [...form.querySelectorAll("[data-answer]")].find(i => i.dataset.answer === target.slice(7));
+      return input?.dataset.type === "check" ? input.closest(".campaign-check").querySelector(".check-outcomes") : input;
+    }
     if (target.startsWith("reason:")) return [...form.querySelectorAll("[data-reason]")].find(input => input.dataset.reason === target.slice(7));
     return form.elements.namedItem(target);
   }
 
+  // Procedures with checks take their overall result from the checks unless the
+  // tester deliberately changed it; the summary line replaces the four choices.
+  function syncResult() {
+    const procedure = context?.scenario.procedure;
+    const checks = procedure ? procedure.blocks.filter((b) => b.check) : [];
+    const box = el("campaign-overall-result");
+    box.classList.toggle("campaign-result-auto", checks.length > 0 && !manualResult);
+    el("campaign-result-summary").hidden = !checks.length;
+    if (!checks.length) return;
+    let answers = {};
+    try { answers = readDraftForm(form, attempt?.data.answers).answers; } catch { /* a blocker reports it */ }
+    const derived = derivedResult(procedure, answers);
+    if (!manualResult && !attempt?.finalized_at)
+      for (const radio of form.querySelectorAll('[name="result"]')) radio.checked = radio.value === derived;
+    const count = (outcome) => checks.filter((b) => answers[b.check.id]?.outcome === outcome).length;
+    const open = checks.length - count("PASS") - count("FAIL") - count("NOT_EXECUTED");
+    const parts = [`${count("PASS")} passed`, `${count("FAIL")} failed`, `${count("NOT_EXECUTED")} not run`];
+    if (open) parts.push(`${open} open`);
+    const result = form.elements.namedItem("result").value;
+    el("campaign-result-text").textContent = `${checks.length} checks: ${parts.join(", ")}. ` +
+      (manualResult ? `Overall result chosen by hand: ${result || "none"}.` : result ? `Overall result: ${result}.` : "Overall result follows once every check has an outcome.");
+    el("campaign-result-change").textContent = manualResult ? "Use result from checks" : "Change";
+  }
+
+  function syncChecks() {
+    for (const control of form.querySelectorAll(".campaign-check")) {
+      const select = control.querySelector('[data-type="check"]'), reason = control.querySelector("[data-reason]");
+      for (const button of control.querySelectorAll("[data-outcome]"))
+        button.setAttribute("aria-pressed", String(button.dataset.outcome === select.value));
+      control.querySelector(".check-reason").hidden = !showReason(select.value, reason.value);
+    }
+  }
+
   function refreshBlockers() {
     for (const input of root.querySelectorAll('[aria-invalid="true"]')) input.removeAttribute("aria-invalid");
+    syncChecks();
+    syncResult();
     if (!attempt || attempt.finalized_at) return [];
     const result = form.elements.namedItem("result").value;
     for (const input of form.querySelectorAll('[data-completion-required]')) {
@@ -584,6 +659,22 @@ export function mountCampaignDrafts(root, me, offline) {
   el("campaign-attempt-list").addEventListener("click", (event) => {
     const button = event.target.closest("[data-attempt-id]");
     if (button) resume(button.dataset.attemptId);
+  });
+  el("campaign-draft-controls").addEventListener("click", (event) => {
+    const button = event.target.closest("[data-outcome]");
+    if (!button || button.disabled || attempt?.finalized_at) return;
+    const select = button.closest(".campaign-check").querySelector('[data-type="check"]');
+    select.value = select.value === button.dataset.outcome ? "" : button.dataset.outcome;
+    select.dispatchEvent(new Event("input", { bubbles: true }));
+    if (select.value && select.value !== "PASS") button.closest(".campaign-check").querySelector("[data-reason]").focus();
+  });
+  form.addEventListener("change", (event) => {
+    if (event.target.name === "result") manualResult = true;
+  });
+  el("campaign-result-change").addEventListener("click", () => {
+    manualResult = !manualResult;
+    if (manualResult) form.querySelector('[name="result"]:checked, [name="result"]')?.focus();
+    form.dispatchEvent(new Event("input"));
   });
   form.addEventListener("input", () => {
     if (attempt?.finalized_at) return;

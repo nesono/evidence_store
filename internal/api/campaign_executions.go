@@ -107,3 +107,31 @@ func (h *CampaignHandler) SetExecutionClosed(w http.ResponseWriter, r *http.Requ
 	}
 	writeJSON(w, 200, row)
 }
+
+// SetExecutionContext switches branch and deployed revision for attempts started
+// from now on, e.g. after a bug fix during a test campaign.
+func (h *CampaignHandler) SetExecutionContext(w http.ResponseWriter, r *http.Request) {
+	id, err := uuid.Parse(chi.URLParam(r, "id"))
+	if err != nil {
+		writeError(w, 400, "invalid campaign id")
+		return
+	}
+	var req struct {
+		Revision int64  `json:"revision"`
+		Branch   string `json:"branch"`
+		RCSRef   string `json:"rcs_ref"`
+	}
+	if !readAttemptJSON(w, r, &req) {
+		return
+	}
+	if req.Revision < 1 {
+		writeError(w, 422, "revision is required")
+		return
+	}
+	row, err := h.store.SetExecutionContext(r.Context(), id, req.Revision, req.Branch, req.RCSRef, attemptOwner(r))
+	if err != nil {
+		attemptError(w, err)
+		return
+	}
+	writeJSON(w, 200, row)
+}
