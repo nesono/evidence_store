@@ -70,6 +70,13 @@ the previous software, the actor and the time, and the latest one is shown
 under the software line. The execution's `context_changes` lists them newest
 first.
 
+An attempt started before the latest change shows a hint with its old software.
+Repeating is optional: a draft without assessed checks offers **Use new
+software**, a draft with assessed checks offers **Close run and repeat with new
+software** (unassessed checks become NOT_EXECUTED, the run is finalized and a new
+attempt starts with the new software), and a finalized attempt offers **Repeat
+with new software**. Continuing without repeating keeps the old software.
+
 ## Finish and reopen
 
 **Finish campaign** first saves the current editor, refreshes progress, and shows
