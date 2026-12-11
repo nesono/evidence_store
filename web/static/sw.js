@@ -65,7 +65,8 @@
 // v56: recover failed offline creations and preserve online campaign history.
 // v60: one-row check outcomes, an overall result that follows from the checks, folded instruction details,
 //      check progress per procedure, software changes during a campaign.
-const VERSION = "v61";
+// v62: optional repeat of a procedure with the campaign's new software.
+const VERSION = "v62";
 const SHELL_CACHE = `evidence-shell-${VERSION}`;
 
 // Everything the page needs before it can render anything at all. Adding a
@@ -76,7 +77,7 @@ const SHELL = [
   "/",
   "/index.html",
   // Queried to match index.html, which says why.
-  "/app.css?v=61",
+  "/app.css?v=62",
   "/app.js",
   "/blobref.js",
   "/access.js",

@@ -4082,6 +4082,8 @@ label > .input-with-button {
 .campaign-software-form input, .campaign-software-form button { margin: 0; }
 .campaign-software-history { margin: 0; font-size: var(--text-sm); color: var(--color-ink-muted); }
 .campaign-software-history:empty { display: none; }
+.campaign-software-hint { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; margin-block: 0.5rem; padding: 0.5rem 0.75rem; border: 1px solid var(--color-accent); border-left-width: 4px; border-radius: var(--radius-md); background: color-mix(in oklab, var(--color-accent) 8%, var(--color-ground)); }
+.campaign-software-hint button { margin: 0; padding: 0.25rem 0.75rem; font-size: var(--text-sm); }
 .check-progress { display: flex; align-items: center; gap: 0.5rem; margin-top: 0.25rem; }
 .check-progress-bar { display: flex; flex: 1 1 auto; height: 0.375rem; overflow: hidden; border-radius: 999px; background: var(--color-line); }
 .check-progress-passed { background: var(--color-pass); }

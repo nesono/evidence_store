@@ -32,6 +32,26 @@ export function foldInstructionSections(container) {
   }
 }
 
+// What to offer when the campaign's software changed after an attempt started:
+// "repeat" a finalized attempt, "adopt" the new software in a draft without
+// recorded checks, or "close-and-repeat" a draft whose checks ran with the old
+// software. Null when the attempt already uses the campaign's software or the
+// software never changed during the campaign. Repeating is always optional.
+export function softwareHint(attempt, execution, answeredChecks) {
+  const latest = execution?.context_changes?.[0];
+  if (!attempt || !latest || execution.closed_at) return null;
+  const { branch = "", rcs_ref: rcsRef = "" } = attempt.data || {};
+  if (branch === execution.branch && rcsRef === execution.rcs_ref) return null;
+  if (new Date(attempt.created_at) > new Date(latest.changed_at)) return null;
+  const from = branch === execution.branch ? rcsRef : `${branch} · ${rcsRef}`;
+  const to = branch === execution.branch ? execution.rcs_ref : `${execution.branch} · ${execution.rcs_ref}`;
+  if (attempt.finalized_at)
+    return { kind: "repeat", text: `This run used ${from}; the campaign now uses ${to}.`, action: "Repeat with new software" };
+  if (!answeredChecks)
+    return { kind: "adopt", text: `Started with ${from}, nothing recorded yet; the campaign now uses ${to}.`, action: "Use new software" };
+  return { kind: "close-and-repeat", text: `Checks so far ran with ${from}; the campaign now uses ${to}. Continue here, or close this run and repeat the procedure.`, action: "Close run and repeat with new software" };
+}
+
 export function draftControlsHTML(procedure, data, descriptionPath, assets) {
   return procedure.blocks
     .map((b, i) => {
@@ -555,10 +575,51 @@ export function mountCampaignDrafts(root, me, offline) {
     }
   }
 
+  function answeredChecks() {
+    return [...form.querySelectorAll('[data-type="check"]')].filter((select) => select.value).length;
+  }
+
+  function syncSoftwareHint() {
+    const hint = allowed && context?.execution ? softwareHint(attempt, context.execution, answeredChecks()) : null;
+    el("campaign-software-hint").hidden = !hint;
+    if (!hint) return;
+    el("campaign-software-hint").dataset.kind = hint.kind;
+    el("campaign-software-hint-text").textContent = hint.text;
+    el("campaign-software-hint-action").textContent = hint.action;
+  }
+
+  async function followSoftwareHint() {
+    const kind = el("campaign-software-hint").dataset.kind, execution = context?.execution;
+    if (!execution || busy) return;
+    if (kind === "repeat") return start();
+    if (kind === "adopt") {
+      form.elements.namedItem("branch").value = execution.branch;
+      form.elements.namedItem("rcs_ref").value = execution.rcs_ref;
+      dirty = true;
+      return form.requestSubmit();
+    }
+    if (!confirm("Close this run? Checks not yet assessed are recorded as not run, the assessed ones keep their outcome. A new run with the new software starts afterwards.")) return;
+    const reason = `Not run: procedure repeated with ${execution.rcs_ref}.`;
+    for (const select of form.querySelectorAll('[data-type="check"]')) {
+      if (select.value) continue;
+      select.value = "NOT_EXECUTED";
+      const input = [...form.querySelectorAll("[data-reason]")].find((el) => el.dataset.reason === select.dataset.answer);
+      if (input && !input.value.trim()) input.value = reason;
+    }
+    const notes = form.elements.namedItem("notes");
+    if (!notes.value.trim()) notes.value = `Run closed to repeat the procedure with ${execution.branch} · ${execution.rcs_ref}.`;
+    if (!el("campaign-finished-at").value.trim()) finishTime.set(new Date().toISOString());
+    dirty = true;
+    form.dispatchEvent(new Event("input"));
+    await finalize();
+    if (attempt?.finalized_at) await start();
+  }
+
   function refreshBlockers() {
     for (const input of root.querySelectorAll('[aria-invalid="true"]')) input.removeAttribute("aria-invalid");
     syncChecks();
     syncResult();
+    syncSoftwareHint();
     if (!attempt || attempt.finalized_at) return [];
     const result = form.elements.namedItem("result").value;
     for (const input of form.querySelectorAll('[data-completion-required]')) {
@@ -648,6 +709,7 @@ export function mountCampaignDrafts(root, me, offline) {
     }
   }
   el("campaign-draft-finalize").addEventListener("click", finalize);
+  el("campaign-software-hint-action").addEventListener("click", followSoftwareHint);
   el("campaign-attempt-start").addEventListener("click", start);
   el("campaign-attempt-refresh").addEventListener("click", () => listDrafts());
   el("campaign-attempt-prev").addEventListener("click", () =>
@@ -790,7 +852,7 @@ export function mountCampaignDrafts(root, me, offline) {
         await listDrafts();
       }
     },
-    updateExecution(execution) { if (context?.execution?.id === execution.id) { context.execution = execution; setBusy(busy); } },
+    updateExecution(execution) { if (context?.execution?.id === execution.id) { context.execution = execution; setBusy(busy); syncSoftwareHint(); } },
     clear() {
       clearTimeout(autosaveTimer);
       if (dialog.open) dialog.close();
