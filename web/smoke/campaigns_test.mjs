@@ -66,6 +66,14 @@ async function handle(req, res) {
       }
       const e=executions.get(url.pathname.split("/").at(-2));
       if (e.revision !== body.revision) return json(res,{error:"campaign changed"},409);
+      if (url.pathname.endsWith("/context")) {
+        if (e.closed_at || (e.branch === body.branch && e.rcs_ref === body.rcs_ref)) return json(res,{error:"campaign changed"},409);
+        e.context_changes ||= [];
+        e.context_changes.unshift({ branch: body.branch, rcs_ref: body.rcs_ref, previous_branch: e.branch,
+          previous_rcs_ref: e.rcs_ref, actor: "user:tester", changed_at: new Date().toISOString() });
+        e.branch = body.branch; e.rcs_ref = body.rcs_ref; e.revision++;
+        return json(res,executionView(e));
+      }
       if (body.closed) {
         for (const p of executionView(e).procedures) {
           if (!p.draft_id && p.latest_id) continue;
@@ -104,7 +112,13 @@ async function handle(req, res) {
           if (prior) return json(res, prior);
         }
         const a={...body,owner:"user:tester",revision:1,created_at:"2026-10-24T09:15:23.123456Z",updated_at:new Date().toISOString(),data:{repo:"",branch:"",rcs_ref:"",notes:"",result:"",answers:{}}};
-        if(body.execution_id) {const e=executions.get(body.execution_id);Object.assign(a.data,{repo:e.repo,branch:e.branch,rcs_ref:e.rcs_ref});}
+        if(body.execution_id) {
+          const e=executions.get(body.execution_id), pkg=rows.find(row=>row.id===e.package_id);
+          const scenario=pkg.definition.scenarios.find(s=>s.definition.procedure_ref===body.procedure_ref), defaults=scenario.definition.defaults;
+          Object.assign(a.data,{repo:e.repo,branch:e.branch,rcs_ref:e.rcs_ref,source:"user:tester",evidence_type:defaults.evidence_type,
+            metadata:{...defaults.metadata,tags:defaults.tags||[]}});
+          for(const {field} of scenario.procedure.blocks) if(field&&!field.bind&&Object.hasOwn(field,"default")) a.data.answers[field.id]=structuredClone(field.default);
+        }
         attempts.set(a.id,a);return json(res,a,201);
       }
       const a=attempts.get(url.pathname.split("/").pop());
@@ -301,9 +315,14 @@ test("attempts save typed answers, survive reload, and keep unsaved edits on con
   assert.equal(await page.eval(`document.getElementById('campaign-draft-form').elements.source.readOnly`),true);
   assert.match(await page.eval(`document.querySelector('#campaign-overall-result legend').textContent`), /Overall procedure result/);
   assert.equal(await page.eval(`document.querySelector('#campaign-step-results-title').textContent`), "Procedure steps and individual checks");
-  await page.eval(`(() => { const check=document.querySelector('#campaign-draft-controls [data-type=check]');check.value='PASS';check.dispatchEvent(new Event('input',{bubbles:true})); })()`);
-  assert.equal(await page.eval(`document.querySelector('#campaign-overall-result input:checked')`),null,"passing a check must not select the overall result");
-  assert.match(await page.eval(`document.querySelector('#campaign-draft-controls [data-type=check]').selectedOptions[0].textContent`), /This check: passed/);
+  await page.eval(`document.querySelector('#campaign-draft-controls [data-outcome="PASS"]').click()`);
+  assert.equal(await page.eval(`document.querySelector('#campaign-overall-result input:checked').value`),"PASS","all passed checks derive an overall PASS");
+  assert.match(await page.eval(`document.getElementById('campaign-result-text').textContent`), /Overall result: PASS/);
+  await page.eval(`document.getElementById('campaign-result-change').click()`);
+  assert.equal(await page.eval(`document.getElementById('campaign-overall-result').classList.contains('campaign-result-auto')`),false,"Change exposes manual results");
+  await page.eval(`document.getElementById('campaign-result-change').click()`);
+  assert.equal(await page.eval(`document.getElementById('campaign-overall-result').classList.contains('campaign-result-auto')`),true,"second Change restores the derived result");
+  assert.equal(await page.eval(`document.querySelector('#campaign-draft-controls [data-outcome="PASS"]').getAttribute('aria-pressed')`),"true");
   await page.eval(`(() => {
     window.savedGeolocation = navigator.geolocation;
     Object.defineProperty(navigator, 'geolocation', {configurable:true, value:{getCurrentPosition(success) {window.pendingPosition=success;}}});
@@ -359,15 +378,12 @@ test("attempts save typed answers, survive reload, and keep unsaved edits on con
   await page.eval(`window.confirm=()=>true;document.getElementById('campaign-draft-reload').click()`);
   await page.waitFor(`document.getElementById('campaign-draft-status').textContent.includes('revision 3')`);
   await page.eval(`document.getElementById('campaign-draft-finalize').click()`);
-  assert.equal(await page.eval(`document.getElementById('campaign-finalize-blockers')`),null);
   assert.equal(await page.eval(`document.getElementById('campaign-draft-form').elements.rcs_ref.getAttribute('aria-invalid')`),"true");
   assert.equal(await page.eval(`getComputedStyle(document.getElementById('campaign-draft-form').elements.rcs_ref).borderTopWidth`),"2px");
   assert.equal(await page.eval(`document.getElementById('campaign-draft-dialog').open`),true);
-  await page.eval(`(() => {const f=document.getElementById('campaign-draft-form');f.elements.branch.value='main';f.elements.rcs_ref.value='deployed-build';f.dispatchEvent(new Event('input'));document.getElementById('campaign-draft-finalize').click();})()`);
-  assert.match(await page.eval(`document.getElementById('campaign-draft-status').textContent`), /overall Result/);
-  assert.equal(await page.eval(`document.getElementById('campaign-overall-result').getAttribute('aria-invalid')`),"true");
-  await page.eval(`document.querySelector('#campaign-draft-form [name=result][value=FAIL]').click()`);
-  assert.equal(await page.eval(`document.getElementById('campaign-overall-result').hasAttribute('aria-invalid')`),false);
+  await page.eval(`(() => {const f=document.getElementById('campaign-draft-form');f.elements.branch.value='main';f.elements.rcs_ref.value='deployed-build';f.dispatchEvent(new Event('input'));})()`);
+  assert.equal(await page.eval(`document.getElementById('campaign-overall-result').classList.contains('campaign-result-auto')`),true);
+  assert.equal(await page.eval(`document.querySelector('#campaign-overall-result input:checked').value`),"FAIL");
   await page.eval(`document.getElementById('campaign-finished-now').click()`);
   assert.ok(Math.abs(Date.now() - Date.parse(await page.eval(`document.getElementById('campaign-finished-at').value`))) < 5000);
   assert.equal(await page.eval(`document.getElementById('campaign-finished-picker-panel').hidden`), true);
@@ -683,6 +699,41 @@ test("prepared campaign survives offline reload, captures attachments and synchr
   await page.eval(`document.getElementById('campaign-work-sync').click()`);
   await page.waitFor(`!document.getElementById('campaign-work-sync').disabled`);
   assert.equal(shared.data.notes, 'Local competing notes');
+  assert.deepEqual(page.problems, []);
+});
+
+test("prepared software changes update the local context and queued repeats start after server confirmation", async () => {
+  role = "writer";
+  const e = { id: crypto.randomUUID(), package_id: rows[0].id, name: "Software repeat smoke", repo: "vehicle", branch: "main", rcs_ref: "old-build", revision: 1 };
+  executions.set(e.id, e);
+  await page.goto(`${base}/?campaign_execution=${e.id}#campaigns`);
+  await page.waitFor(`document.getElementById('campaign-work-title').textContent === 'Software repeat smoke'`);
+  await page.eval(`document.getElementById('campaign-work-prepare').click()`);
+  await page.waitFor(`document.getElementById('campaign-offline-status').textContent.startsWith('Prepared ')`);
+  await page.eval(`document.querySelector('#campaign-work-procedures [data-procedure="patrol/display"]').click()`);
+  await page.waitFor(`document.getElementById('campaign-draft-dialog').open && document.getElementById('campaign-draft-form').elements.procedure_ref.value === 'patrol/display'`);
+  await page.eval(`(() => {
+    document.querySelector('#campaign-draft-controls [data-outcome="PASS"]').click();
+    const operator = document.querySelector('#campaign-draft-controls [data-answer="operator"]');
+    operator.value = 'Field tester'; operator.dispatchEvent(new Event('input', {bubbles:true}));
+  })()`);
+  await page.waitFor(`document.getElementById('campaign-draft-status').textContent.includes('Saved on this device')`);
+  await page.eval(`(() => {
+    document.getElementById('campaign-software-change').click();
+    const form = document.getElementById('campaign-software-form');
+    form.elements.branch.value = 'fix/brakes'; form.elements.rcs_ref.value = 'fixed-build'; form.requestSubmit();
+  })()`);
+  await page.waitFor(`document.getElementById('campaign-work-status').textContent.includes('Software changed.')`);
+  assert.equal(await page.eval(`document.getElementById('campaign-software-hint').dataset.kind`), 'close-and-repeat');
+  await page.eval(`window.confirm = () => true; document.getElementById('campaign-software-hint-action').click()`);
+  await page.waitFor(`document.getElementById('campaign-draft-status').textContent.includes('Synchronize to confirm')`);
+  assert.equal(await page.eval(`document.getElementById('campaign-draft-fields').disabled`), true);
+  await page.eval(`document.getElementById('campaign-work-sync').click()`);
+  await page.waitFor(`document.getElementById('campaign-draft-form').elements.rcs_ref.value === 'fixed-build' && !document.getElementById('campaign-draft-fields').disabled`);
+  const runs = [...attempts.values()].filter(a => a.execution_id === e.id && a.procedure_ref === 'patrol/display');
+  assert.equal(runs.length, 2);
+  assert.equal(runs.find(a => a.finalized_at).data.rcs_ref, 'old-build');
+  assert.equal(runs.find(a => !a.finalized_at).data.rcs_ref, 'fixed-build');
   assert.deepEqual(page.problems, []);
 });
 

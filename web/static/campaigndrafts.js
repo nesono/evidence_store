@@ -187,6 +187,7 @@ export function mountCampaignDrafts(root, me, offline) {
     dirty = false,
     // Set once the tester picks an overall result that differs from the one the checks imply.
     manualResult = false,
+    startsPaused = false,
     busy = false,
     pendingCreate = null,
     pendingSave = null,
@@ -251,7 +252,7 @@ export function mountCampaignDrafts(root, me, offline) {
       "campaign-draft-reload",
     ])
       el(id).disabled = value;
-    el("campaign-attempt-start").disabled = value || !allowed || !!context?.execution?.closed_at;
+    el("campaign-attempt-start").disabled = value || startsPaused || !allowed || !!context?.execution?.closed_at;
     el("campaign-draft-save").disabled = value || readOnly;
     el("campaign-draft-finalize").disabled = value || readOnly;
     finishTime.lock(value || readOnly);
@@ -371,7 +372,7 @@ export function mountCampaignDrafts(root, me, offline) {
     }
   }
   async function start() {
-    if (!context || busy || !allowed || context.execution?.closed_at) return;
+    if (!context || busy || startsPaused || !allowed || context.execution?.closed_at) return;
     if (!await saveBeforeLeave()) return;
     const ctx = context;
     pendingCreate ||= {
@@ -489,6 +490,7 @@ export function mountCampaignDrafts(root, me, offline) {
     }
     if (attempt !== current) return true;
     attempt = row;
+    el("campaign-draft-conflict").hidden = !row.local_error;
     pendingSave = null;
     let now = null;
     try { now = JSON.stringify(readDraftForm(form, current.data.answers)); } catch { /* still dirty */ }
@@ -611,8 +613,11 @@ export function mountCampaignDrafts(root, me, offline) {
     if (!el("campaign-finished-at").value.trim()) finishTime.set(new Date().toISOString());
     dirty = true;
     form.dispatchEvent(new Event("input"));
+    if (refreshBlockers().length) return finalize();
+    if (isLocal()) attempt = await offline.queueRepeatAfterCompletion(attempt);
     await finalize();
     if (attempt?.finalized_at) await start();
+    else if (attempt?.local_complete) status("Run saved on this device. Synchronize to confirm it and start the repeat with the new software.");
   }
 
   function refreshBlockers() {
@@ -832,7 +837,7 @@ export function mountCampaignDrafts(root, me, offline) {
       (execution ? el("campaign-work-editor") : dialogHome).append(dialog);
       (execution ? el("campaign-work-attempts") : toolsHome).append(el("campaign-attempt-tools"));
       el("campaign-attempt-start").textContent = execution ? "Retry / new attempt" : "Start new attempt";
-      el("campaign-attempt-start").disabled = !!execution?.closed_at;
+      el("campaign-attempt-start").disabled = startsPaused || !!execution?.closed_at;
       listDrafts();
       if (execution) {
         const local = (await offline?.attempts(execution.id, scenario.definition.procedure_ref) || []).find(a => a.local_pending);
@@ -849,10 +854,13 @@ export function mountCampaignDrafts(root, me, offline) {
         // A periodic empty sync must not reset focus, selection or disclosure
         // state while somebody is reading the procedure.
         if (row && JSON.stringify(row) !== JSON.stringify(attempt)) keepFocus(() => showAttempt(row));
+        const repeated = row?.repeat_attempt_id && await offline.get(row.repeat_attempt_id);
+        if (repeated && context?.execution?.id === repeated.execution_id) keepFocus(() => showAttempt(repeated));
         await listDrafts();
       }
     },
     updateExecution(execution) { if (context?.execution?.id === execution.id) { context.execution = execution; setBusy(busy); syncSoftwareHint(); } },
+    pauseStarts(value) { startsPaused = value; setBusy(busy); },
     clear() {
       clearTimeout(autosaveTimer);
       if (dialog.open) dialog.close();

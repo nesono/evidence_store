@@ -27,7 +27,15 @@ async function fixture() {
     if (path === "/campaign-attempts") {
       if (execution.closed_at && !server.has(data.id)) throw Object.assign(new Error("campaign changed or is closed"), { status: 409 });
       if (remoteStart) return structuredClone(remoteStart);
-      if (!server.has(data.id)) server.set(data.id, { ...data, campaign_id: "pkg", owner: who, revision: 1, data: {}, created_at: new Date().toISOString() });
+      if (!server.has(data.id)) {
+        const scenario = pkg.definition.scenarios.find(s => s.definition.procedure_ref === data.procedure_ref);
+        const defaults = scenario.definition.defaults;
+        const answers = {};
+        for (const { field } of scenario.procedure.blocks) if (field && !field.bind && Object.hasOwn(field, "default")) answers[field.id] = structuredClone(field.default);
+        server.set(data.id, { ...data, campaign_id: "pkg", owner: who, revision: 1, created_at: new Date().toISOString(),
+          data: { repo: execution.repo, branch: execution.branch, rcs_ref: execution.rcs_ref, source: who,
+            evidence_type: defaults.evidence_type, metadata: { ...defaults.metadata, tags: defaults.tags || [] }, answers, result: "", notes: "" } });
+      }
       if (fail === "create") { fail = null; throw new TypeError("lost response"); }
       return structuredClone(server.get(data.id));
     }
@@ -81,6 +89,55 @@ test("unfinished local attempts and attachments survive reopening; uploads prece
   assert.equal(result.evidence_id, "evidence"); assert.equal(result.local_pending, false);
   const upload = f.calls.findIndex(c => c.path === "upload"), save = f.calls.findIndex(c => c.method === "PUT"), finalize = f.calls.findIndex(c => c.path.endsWith("/finalize"));
   assert.ok(upload < save && save < finalize);
+});
+
+test("a corrected answer replaces a definitely rejected validation snapshot", async () => {
+  const f = await fixture();
+  const request = async (path, method, data) => {
+    if (method === "PUT" && path.startsWith("/campaign-attempts/") &&
+      data.data.answers.within_distance?.outcome === "NOT_EXECUTED" &&
+      !data.data.answers.within_distance.reason?.trim())
+      throw Object.assign(new Error('answer "within_distance": NOT_EXECUTED needs a reason'), { status: 422 });
+    return f.options.request(path, method, data);
+  };
+  const api = createCampaignOffline({ ...f.options, request });
+  await api.prepare("run");
+  let row = await api.start("run", "check");
+  row = await api.save(row, { ...row.data, answers: { within_distance: { outcome: "NOT_EXECUTED", reason: "" } } });
+  await api.sync();
+  row = await api.get(row.id);
+  assert.match(row.local_error, /NOT_EXECUTED needs a reason/);
+  await assert.rejects(api.complete(row, "2026-11-04T12:00:00Z"), /Resolve the failed save/);
+
+  row = await api.save(row, { ...row.data, answers: { within_distance: { outcome: "NOT_EXECUTED", reason: "Equipment unavailable" } } });
+  assert.equal(row.local_error, "");
+  await api.sync();
+  row = await api.get(row.id);
+  assert.equal(row.local_error, "");
+  assert.equal(row.data.answers.within_distance.reason, "Equipment unavailable");
+  assert.equal(f.server.get(row.id).data.answers.within_distance.reason, "Equipment unavailable");
+});
+
+test("prepared software changes are persisted before local starts and queued repeats start after sync", async () => {
+  const f = await fixture();
+  await f.api.prepare("run");
+  let old = await f.api.start("run", "check");
+  old = await f.api.save(old, { ...old.data, notes: "Old software run" });
+  const updated = { ...f.execution, branch: "fix/brakes", rcs_ref: "new-build", revision: 2 };
+  Object.assign(f.execution, updated);
+  await f.api.updateExecution(updated);
+  old = await f.api.queueRepeatAfterCompletion(old);
+  old = await f.api.save(old, { ...old.data, result: "SKIPPED", notes: "Repeat with the fix" });
+  old = await f.api.complete(old, "2026-11-04T12:00:00Z");
+  await f.api.sync();
+
+  const completed = await f.api.get(old.id);
+  const repeated = await f.api.get(completed.repeat_attempt_id);
+  assert.ok(repeated, "sync should create the repeat after confirming the prior attempt");
+  assert.equal(repeated.data.branch, "fix/brakes");
+  assert.equal(repeated.data.rcs_ref, "new-build");
+  assert.equal(repeated.local_pending, false);
+  assert.ok(f.server.has(repeated.id));
 });
 
 test("lost save responses replay the same operation before later edits", async () => {

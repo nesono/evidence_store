@@ -108,6 +108,7 @@ export function mountCampaignWorkspace(root, me, drafts, packages, offline) {
   let selectedPackage = null, createRequest = null, creating = false;
   let syncing = false, localView = false;
   let offlineUnavailable = "";
+  let offlineContextStale = false;
   let localAttempts = new Map();
   let progressFilter = null;
   const message = (id, text) => { el(id).textContent = text; };
@@ -129,6 +130,8 @@ export function mountCampaignWorkspace(root, me, drafts, packages, offline) {
     progressFilter = null;
     localAttempts = new Map();
     drafts.clear(); selected = null; execution = null; definition = null;
+    offlineContextStale = false;
+    drafts.pauseStarts(false);
     for (const id of ["campaign-work-title", "campaign-work-state", "campaign-work-context", "campaign-work-progress", "campaign-work-position", "campaign-work-empty"]) message(id, "");
     el("campaign-work-procedures").replaceChildren();
     el("campaign-work-history").hidden = true;
@@ -201,6 +204,7 @@ export function mountCampaignWorkspace(root, me, drafts, packages, offline) {
     el("campaign-work-next").disabled = switching || index < 0 || index >= visible.length - 1;
     message("campaign-work-position", index >= 0 ? `${index + 1} / ${visible.length}` : "");
     el("campaign-work-history").hidden = !selected;
+    drafts.pauseStarts(offlineContextStale);
     drafts.updateExecution(execution);
   }
   el("campaign-software-change").addEventListener("click", () => {
@@ -214,13 +218,27 @@ export function mountCampaignWorkspace(root, me, drafts, packages, offline) {
   el("campaign-software-form").addEventListener("submit", async (event) => {
     event.preventDefault();
     const form = event.target;
+    let updated;
     try {
-      execution = await request(`/campaign-executions/${execution.id}/context`, "PUT",
+      updated = await request(`/campaign-executions/${execution.id}/context`, "PUT",
         { revision: execution.revision, branch: form.elements.branch.value, rcs_ref: form.elements.rcs_ref.value });
-      form.hidden = true;
+    } catch (error) {
+      message("campaign-work-status", `Software not changed: ${error.message}. Refresh the campaign and retry.`);
+      return;
+    }
+    execution = updated;
+    form.hidden = true;
+    try {
+      await offline.updateExecution(updated);
+      offlineContextStale = false;
+      drafts.pauseStarts(false);
       message("campaign-work-status", "Software changed. Procedures you start from now on use it.");
-      paint();
-    } catch (error) { message("campaign-work-status", `Software not changed: ${error.message}. Refresh the campaign and retry.`); }
+    } catch (error) {
+      offlineContextStale = true;
+      drafts.pauseStarts(true);
+      message("campaign-work-status", `Software changed on the server, but this device could not update its prepared campaign: ${error.message}. Refresh before starting another procedure.`);
+    }
+    paint();
   });
   async function refresh() {
     if (!execution) return;
@@ -232,8 +250,11 @@ export function mountCampaignWorkspace(root, me, drafts, packages, offline) {
       localView = true; await offlineStatus(); paint(); return;
     }
     if (execution?.id !== id) return;
-    execution = current; paint();
+    execution = current;
     await offline.updateExecution(current);
+    offlineContextStale = false;
+    drafts.pauseStarts(false);
+    paint();
     await offlineStatus();
   }
   async function choose(ref) {
@@ -272,7 +293,11 @@ export function mountCampaignWorkspace(root, me, drafts, packages, offline) {
       }
       if (version !== openVersion) return;
       execution = current; definition = pkg;
-      if (!localView) await offline.updateExecution(current);
+      if (!localView) {
+        await offline.updateExecution(current);
+        offlineContextStale = false;
+        drafts.pauseStarts(false);
+      }
       message("campaign-work-status", "");
       message("campaign-work-empty", "Choose any procedure to begin or continue.");
       el("campaign-work-search").value = "";
