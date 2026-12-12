@@ -196,7 +196,7 @@ test("a deep link carrying a filter opens on that search", async t => {
   // startup and showed nothing. The page still drew itself, which is why none
   // of the checks above noticed.
   await page.goto(`${BASE}/?evidence_type=manual_test&limit=25`);
-  await page.waitFor(`document.querySelectorAll('.nav-tab').length === 4`,
+  await page.waitFor(`document.querySelectorAll('.nav-tab').length === 5`,
     { what: "the page to start up" });
   await page.waitFor(`document.querySelectorAll('#results-body tr[data-id]').length > 0`,
     { what: "the deep link's results" });
@@ -267,13 +267,13 @@ test("the form files a record with everything it fills in", async t => {
   })()`);
 
   await page.waitFor(
-    `fetch('/api/v1/evidence?repo=${encodeURIComponent(REPO)}&limit=20')
+    `fetch('/api/v1/evidence?repo=${encodeURIComponent(REPO)}&procedure_ref=${encodeURIComponent(procedure)}')
        .then(r => r.json())
        .then(d => (d.records || []).some(x => x.procedure_ref === ${JSON.stringify(procedure)}))`,
     { what: "the record to reach the store" });
 
   const stored = await page.eval(`(async () => {
-    const d = await (await fetch('/api/v1/evidence?repo=${encodeURIComponent(REPO)}&limit=20')).json();
+    const d = await (await fetch('/api/v1/evidence?repo=${encodeURIComponent(REPO)}&procedure_ref=${encodeURIComponent(procedure)}')).json();
     const r = (d.records || []).find(x => x.procedure_ref === ${JSON.stringify(procedure)});
     return { rig: r.metadata.rig, weather: r.metadata.weather_conditions,
              observations: r.metadata.observations, observedAt: r.metadata.weather_observed_at ?? null };
