@@ -65,7 +65,7 @@ are introduced. The sample procedures are generic format fixtures.
 The [campaign package tools](campaign-package-format.md) now integrate this
 parser with deterministic archive creation and package validation.
 [Server import](campaign-import.md) persists archives and assets in CAS with
-reachability tracking. [Shared executions](campaign-workspace.md) support draft
+reachability tracking. [Campaign executions](campaign-workspace.md) support draft
 capture. V3 packages now include product-build provenance and default execution
 context; see the [testing campaign](testing-campaign.md).
 

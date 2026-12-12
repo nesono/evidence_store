@@ -1,6 +1,6 @@
 # Campaign package browser
 
-The Campaigns tab now opens on [shared campaign executions](campaign-workspace.md).
+The Campaigns tab now opens on [campaign executions](campaign-workspace.md).
 Select **Campaign packages** for the import/browse/download workflow described here.
 
 The **Campaigns** tab exposes [campaign import](campaign-import.md) in the web UI.
@@ -83,7 +83,7 @@ the independent Add Result form.
 Package listing, opening, importing, downloading, and loading setup images require
 a connection. The service worker caches the new UI modules as part of the app
 shell but does not cache campaign API responses. For offline execution, open a
-shared campaign and use [Prepare offline](campaign-offline.md). An already opened definition can remain visible in the current page;
+campaign and use [Prepare offline](campaign-offline.md). An already opened definition can remain visible in the current page;
 that is not an offline-readiness guarantee. Refresh errors are displayed alongside
 the last loaded list, with an explicit retry instruction.
 

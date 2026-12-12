@@ -1,16 +1,16 @@
-# Shared campaigns
+# Campaigns
 
 Implemented workflow for [#213](https://github.com/nesono/evidence_store/issues/213)
 and [#214](https://github.com/nesono/evidence_store/issues/214).
 
 - **Campaign package:** immutable reusable procedures, fields, defaults and assets.
-- **Campaign:** one shared execution of a package against a fixed product repository,
+- **Campaign:** one execution of a package against a fixed product repository,
   branch and deployed revision defaults.
 - **Attempt:** one try at one procedure. Results and previous tries are preserved.
 
 ## Workflow
 
-The Campaigns tab opens on the shared **Open** campaign list. Search filters the
+The Campaigns tab opens on the **Open** campaign list. Search filters the
 whole server-side collection incrementally, using case-insensitive subsequence
 matching (abbreviations are supported). Select Completed or All to find past work.
 Executions appear in a table with Name, Repo, Branch, Commit, Exercised, Passed
@@ -48,14 +48,14 @@ The finish-time input has Now, Created and Pick Date shortcuts on its right.
 Save draft, Reload draft and Finalize share one action row, with the current
 procedure state underneath. Finalize saves current entries before publishing evidence.
 
-Opening a procedure resumes its shared draft or displays its latest finalized
-attempt. An untouched procedure starts a draft for a writer. **Attempts and retry**
-contains history and the explicit retry action. One unfinished draft per procedure
-per campaign is shared by collaborators; concurrent updates use revision checks.
-Attempts record their creator, last editor and finalizer. Shared saves attribute
-the source to the saving caller; finalization preserves that attribution and also
-records who finalized. Standalone legacy drafts remain owner-scoped under package
-management. Readers can inspect shared attempts but cannot edit, close or reopen.
+Opening a procedure resumes its draft or displays its latest finalized attempt.
+An untouched procedure starts a draft for a writer. **Attempts and retry** contains
+history and the explicit retry action. Collaborators use one unfinished draft per
+procedure per campaign; concurrent updates use revision checks. Attempts record
+their creator, last editor and finalizer. Saves attribute the source to the saving
+caller; finalization preserves that attribution and also records who finalized.
+Standalone legacy drafts remain owner-scoped under package management. Readers can
+inspect campaign attempts but cannot edit, close or reopen.
 Reader access includes the full attempt history. Each New campaign flow starts a
 fresh selection and creation identity, even when its name and product context match
 an earlier campaign.
@@ -105,20 +105,20 @@ not a new unrun procedure; its removed contents are not reconstructed.
 ## API
 
 Existing `/campaigns` routes continue to represent packages for compatibility.
-New shared executions use:
+Campaign executions use:
 
 | Method and path | Purpose |
 |---|---|
-| `GET /api/v1/campaign-executions?state=open&q=&limit=25&offset=0` | Shared listing with progress; state is open/completed/all |
+| `GET /api/v1/campaign-executions?state=open&q=&limit=25&offset=0` | Campaign listing with progress; state is open/completed/all |
 | `POST /api/v1/campaign-executions` | Start with client UUID `id`, `package_id`, `name`, `repo`, `branch`, `rcs_ref` |
 | `GET /api/v1/campaign-executions/{id}` | Identity, revision, lifecycle and ordered procedure progress |
 | `PUT /api/v1/campaign-executions/{id}/state` | `{revision, closed}`; stale requests return 409 |
 | `PUT /api/v1/campaign-executions/{id}/context` | `{revision, branch, rcs_ref}`: software for attempts started from now on; 409 when stale, closed or unchanged |
-| `POST /api/v1/campaign-attempts` | `{id, execution_id, procedure_ref}`; returns/resumes the shared draft |
-| `GET /api/v1/campaign-attempts?execution_id=…&procedure_ref=…` | Paginated shared attempt history |
+| `POST /api/v1/campaign-attempts` | `{id, execution_id, procedure_ref}`; returns/resumes the campaign draft |
+| `GET /api/v1/campaign-attempts?execution_id=…&procedure_ref=…` | Paginated campaign attempt history |
 
 Attempt save/finalize routes remain the same. Package listing also accepts `q`.
-Shared reads require `evidence:read`; mutations require `evidence:write` and normal
+Campaign reads require `evidence:read`; mutations require `evidence:write` and normal
 session CSRF checks. Product context is copied to new attempts as defaults;
 opening **Details** allows attempt-specific overrides. Overridden fields are
 highlighted in light yellow, including after saving and reopening. Restoring a

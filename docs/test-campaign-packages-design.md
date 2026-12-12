@@ -9,7 +9,7 @@ Updated proposal following [#199](https://github.com/nesono/evidence_store/issue
 implemented, as is [server import with CAS persistence](campaign-import.md);
 the [Campaigns tab](campaign-browser.md) provides upload and read-only procedure
 previews, plus [online attempt drafts](campaign-attempt-drafts.md) and
-[finalization](campaign-finalization.md), [shared campaigns](campaign-workspace.md),
+[finalization](campaign-finalization.md), [campaigns](campaign-workspace.md),
 and [prepared offline execution](campaign-offline.md). The
 [package format](campaign-package-format.md) documents the implemented v3 contract,
 including product-build provenance (superseding the external-only proposal below).
