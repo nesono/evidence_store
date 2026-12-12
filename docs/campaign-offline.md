@@ -1,6 +1,6 @@
 # Offline campaign execution
 
-Create the shared campaign and import its package while connected, then open it
+Create the campaign and import its package while connected, then open it
 and select **Prepare offline**. Wait for **Prepared** before disconnecting.
 
 ## Preparation and capture
@@ -60,7 +60,7 @@ If a creation response is lost, its retry keeps the original UUID. An attempt
 edited or finalized in the meantime requires conflict review before local answers
 can replace server answers.
 
-Conflicting shared edits, a colleague starting the same procedure, and remote
+Conflicting campaign edits, a colleague starting the same procedure, and remote
 closure/finalization never silently replace local answers. Open the affected
 procedure's **Local work needs review** display to compare local/server JSON:
 

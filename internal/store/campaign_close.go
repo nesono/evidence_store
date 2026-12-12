@@ -93,6 +93,18 @@ func (s *CampaignStore) closeUnfinished(ctx context.Context, tx pgx.Tx, e *Campa
 				return err
 			}
 		}
+		// A draft may have its product context cleared while it is being edited. The
+		// skip then records the campaign's context, so one incomplete draft cannot
+		// block closing the whole campaign.
+		if a.Data.Repo == "" {
+			a.Data.Repo = e.Repo
+		}
+		if a.Data.Branch == "" {
+			a.Data.Branch = e.Branch
+		}
+		if a.Data.RCSRef == "" {
+			a.Data.RCSRef = e.RCSRef
+		}
 		// Only missing outcomes are supplied. Preserve observations, measurements and
 		// already-performed checks even though the unfinished attempt is disposed of.
 		reason := "Unfinished work skipped when campaign was closed."

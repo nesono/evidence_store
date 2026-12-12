@@ -10,7 +10,7 @@ Implemented: the [procedure validator](campaign-procedure-validation.md) and
 [campaign package browser](campaign-browser.md), and
 [online attempt drafts](campaign-attempt-drafts.md), and
 [attempt finalization](campaign-finalization.md), and the
-[shared campaign workspace](campaign-workspace.md). Shared online executions,
+[campaign workspace](campaign-workspace.md). Online campaign executions,
 close-to-skip, reopening and sequential navigation are implemented, along with
 [prepared offline execution](campaign-offline.md). The package format document is the implemented
 v3 contract with product-build commit provenance and explicit execution defaults.
