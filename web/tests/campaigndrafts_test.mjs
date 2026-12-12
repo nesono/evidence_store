@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { draftControlsHTML, readDraftForm } from "../static/campaigndrafts.js";
+import { draftControlsHTML, readDraftForm, softwareHint } from "../static/campaigndrafts.js";
 
 test("draft controls keep stable field IDs and escape entered values", () => {
   const procedure = {
@@ -32,8 +32,8 @@ test("draft controls keep stable field IDs and escape entered values", () => {
   assert.ok(html.includes('data-answer="measurement"'));
   assert.ok(html.includes('value="0"'));
   assert.ok(html.includes('value="FAIL" selected'));
-  assert.ok(html.includes('This check: failed'));
-  assert.ok(html.includes('Applies only to this check, not to the whole procedure.'));
+  assert.ok(html.includes('data-outcome="FAIL" aria-pressed="true"'));
+  assert.ok(html.includes('data-outcome="PASS" aria-pressed="false"'));
   assert.ok(!html.includes("<script>"));
 });
 
@@ -66,4 +66,17 @@ test("form captures typed answers and preserves labels on previously saved links
   ]);
   inputs[1].value = "";
   assert.throws(() => readDraftForm(form), /Select a check outcome/);
+});
+
+test("the software hint appears only for attempts started before a software change", () => {
+  const execution = { branch: "main", rcs_ref: "new", context_changes: [{ changed_at: "2026-11-26T12:00:00Z" }] };
+  const attempt = (data, extra = {}) => ({ created_at: "2026-11-26T09:00:00Z", data: { branch: "main", ...data }, ...extra });
+
+  assert.equal(softwareHint(attempt({ rcs_ref: "new" }), execution, 2), null);
+  assert.equal(softwareHint(attempt({ rcs_ref: "old" }), { ...execution, context_changes: [] }, 2), null);
+  assert.equal(softwareHint(attempt({ rcs_ref: "old" }, { created_at: "2026-11-26T13:00:00Z" }), execution, 2), null);
+  assert.equal(softwareHint(attempt({ rcs_ref: "old" }), execution, 0).kind, "adopt");
+  assert.equal(softwareHint(attempt({ rcs_ref: "old" }), execution, 2).kind, "close-and-repeat");
+  assert.equal(softwareHint(attempt({ rcs_ref: "old" }, { finalized_at: "2026-11-26T10:00:00Z" }), execution, 2).kind, "repeat");
+  assert.ok(softwareHint(attempt({ rcs_ref: "old" }), execution, 2).text.includes("old; the campaign now uses new"));
 });

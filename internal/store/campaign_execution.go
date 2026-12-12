@@ -30,6 +30,18 @@ type CampaignExecution struct {
 	ClosedAt   *time.Time                  `json:"closed_at,omitempty"`
 	ClosedBy   *string                     `json:"closed_by,omitempty"`
 	Procedures []CampaignProcedureProgress `json:"procedures"`
+	// ContextChanges lists software changes during the campaign, newest first;
+	// only the single-execution view loads it.
+	ContextChanges []CampaignContextChange `json:"context_changes,omitempty"`
+}
+
+type CampaignContextChange struct {
+	Branch         string    `json:"branch"`
+	RCSRef         string    `json:"rcs_ref"`
+	PreviousBranch string    `json:"previous_branch"`
+	PreviousRCSRef string    `json:"previous_rcs_ref"`
+	Actor          string    `json:"actor"`
+	ChangedAt      time.Time `json:"changed_at"`
 }
 
 type CampaignProcedureProgress struct {
@@ -39,6 +51,16 @@ type CampaignProcedureProgress struct {
 	DraftID      *uuid.UUID `json:"draft_id,omitempty"`
 	LatestID     *uuid.UUID `json:"latest_id,omitempty"`
 	Result       string     `json:"result"`
+	// Checks counts the check outcomes of the current attempt (the unfinished
+	// draft, else the latest finalized attempt); nil for procedures without checks.
+	Checks *CheckProgress `json:"checks,omitempty"`
+}
+
+type CheckProgress struct {
+	Total       int `json:"total"`
+	Passed      int `json:"passed"`
+	Failed      int `json:"failed"`
+	NotExecuted int `json:"not_executed"`
 }
 
 const executionColumns = `id,package_id,name,repo,branch,rcs_ref,created_by,created_at,updated_at,revision,closed_at,closed_by`
@@ -150,7 +172,62 @@ func (s *CampaignStore) GetExecution(ctx context.Context, id uuid.UUID) (*Campai
 	if err := executionProgress(ctx, tx, e); err != nil {
 		return nil, err
 	}
+	if err := executionContextChanges(ctx, tx, e); err != nil {
+		return nil, err
+	}
 	return e, tx.Commit(ctx)
+}
+
+func executionContextChanges(ctx context.Context, q blobRefQuerier, e *CampaignExecution) error {
+	rows, err := q.Query(ctx, `SELECT branch,rcs_ref,previous_branch,previous_rcs_ref,actor,changed_at
+ FROM campaign_execution_context WHERE execution_id=$1 ORDER BY revision DESC`, e.ID)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var c CampaignContextChange
+		if err := rows.Scan(&c.Branch, &c.RCSRef, &c.PreviousBranch, &c.PreviousRCSRef, &c.Actor, &c.ChangedAt); err != nil {
+			return err
+		}
+		e.ContextChanges = append(e.ContextChanges, c)
+	}
+	return rows.Err()
+}
+
+// SetExecutionContext switches the software under test for the rest of an open
+// campaign. Attempts started afterwards take the new branch and revision;
+// existing drafts and finalized attempts keep theirs.
+func (s *CampaignStore) SetExecutionContext(ctx context.Context, id uuid.UUID, revision int64, branch, rcsRef, actor string) (*CampaignExecution, error) {
+	branch, rcsRef = strings.TrimSpace(branch), strings.TrimSpace(rcsRef)
+	if branch == "" || rcsRef == "" {
+		return nil, &FinalizationError{"branch and deployed revision are required"}
+	}
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback(ctx)
+	e, err := scanExecution(tx.QueryRow(ctx, `SELECT `+executionColumns+` FROM campaign_execution WHERE id=$1 FOR UPDATE`, id))
+	if err != nil {
+		return nil, err
+	}
+	if e.Revision != revision || e.ClosedAt != nil || (e.Branch == branch && e.RCSRef == rcsRef) {
+		return nil, ErrCampaignConflict
+	}
+	updated, err := scanExecution(tx.QueryRow(ctx, `UPDATE campaign_execution SET branch=$2,rcs_ref=$3,revision=revision+1,updated_at=now()
+ WHERE id=$1 RETURNING `+executionColumns, id, branch, rcsRef))
+	if err != nil {
+		return nil, err
+	}
+	if _, err := tx.Exec(ctx, `INSERT INTO campaign_execution_context(execution_id,revision,branch,rcs_ref,previous_branch,previous_rcs_ref,actor)
+ VALUES($1,$2,$3,$4,$5,$6,$7)`, id, updated.Revision, branch, rcsRef, e.Branch, e.RCSRef, actor); err != nil {
+		return nil, err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return nil, err
+	}
+	return s.GetExecution(ctx, id)
 }
 
 func (s *CampaignStore) executionProgress(ctx context.Context, e *CampaignExecution) error {
@@ -161,11 +238,20 @@ func executionProgress(ctx context.Context, q blobRefQuerier, e *CampaignExecuti
 	rows, err := q.Query(ctx, `SELECT d->'definition'->>'procedure_ref',d->'definition'->>'title',
  (SELECT count(*) FROM campaign_attempt WHERE execution_id=$1 AND procedure_ref=d->'definition'->>'procedure_ref'),
  (SELECT id FROM campaign_attempt WHERE execution_id=$1 AND procedure_ref=d->'definition'->>'procedure_ref' AND finalized_at IS NULL),
- latest.id, COALESCE(latest.result,'')
+ latest.id, COALESCE(latest.result,''),
+ checks.total, checks.passed, checks.failed, checks.not_executed
  FROM campaign_package p CROSS JOIN LATERAL jsonb_array_elements(p.definition->'scenarios') WITH ORDINALITY AS defs(d,n)
  LEFT JOIN LATERAL (SELECT id,data->>'result' AS result FROM campaign_attempt
  WHERE execution_id=$1 AND procedure_ref=d->'definition'->>'procedure_ref' AND finalized_at IS NOT NULL
  ORDER BY created_at DESC,id DESC LIMIT 1) latest ON true
+ LEFT JOIN LATERAL (SELECT data->'answers' AS answers FROM campaign_attempt
+ WHERE execution_id=$1 AND procedure_ref=d->'definition'->>'procedure_ref'
+ ORDER BY (finalized_at IS NULL) DESC,created_at DESC,id DESC LIMIT 1) current ON true
+ CROSS JOIN LATERAL (SELECT count(*)::int AS total,
+ (count(*) FILTER (WHERE current.answers->(b->'check'->>'id')->>'outcome'='PASS'))::int AS passed,
+ (count(*) FILTER (WHERE current.answers->(b->'check'->>'id')->>'outcome'='FAIL'))::int AS failed,
+ (count(*) FILTER (WHERE current.answers->(b->'check'->>'id')->>'outcome'='NOT_EXECUTED'))::int AS not_executed
+ FROM jsonb_array_elements(COALESCE(d->'procedure'->'blocks','[]'::jsonb)) b WHERE b ? 'check') checks
  WHERE p.id=$2 ORDER BY n`, e.ID, e.PackageID)
 	if err != nil {
 		return err
@@ -174,8 +260,13 @@ func executionProgress(ctx context.Context, q blobRefQuerier, e *CampaignExecuti
 	e.Procedures = []CampaignProcedureProgress{}
 	for rows.Next() {
 		var p CampaignProcedureProgress
-		if err := rows.Scan(&p.ProcedureRef, &p.Title, &p.Attempts, &p.DraftID, &p.LatestID, &p.Result); err != nil {
+		var c CheckProgress
+		if err := rows.Scan(&p.ProcedureRef, &p.Title, &p.Attempts, &p.DraftID, &p.LatestID, &p.Result,
+			&c.Total, &c.Passed, &c.Failed, &c.NotExecuted); err != nil {
 			return err
+		}
+		if c.Total > 0 {
+			p.Checks = &c
 		}
 		e.Procedures = append(e.Procedures, p)
 	}

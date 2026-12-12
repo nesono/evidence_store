@@ -19,20 +19,29 @@ func ValidateFinalization(p *Procedure, d DraftData) error {
 		return fmt.Errorf("an overall result is required")
 	}
 	missing := []string{}
-	failed := 0
+	failed, checks, notExecuted := 0, 0, 0
 	for _, b := range p.Blocks {
 		if b.Check != nil {
 			outcome, err := finalCheck(b.Check.ID, d)
 			if err != nil {
 				return err
 			}
-			if outcome == "FAIL" {
+			checks++
+			switch outcome {
+			case "FAIL":
 				failed++
+			case "NOT_EXECUTED":
+				notExecuted++
 			}
 		}
 		if f := b.Field; f != nil && f.Bind == "" && f.Required && missingAnswer(d.Answers[f.ID]) {
 			missing = append(missing, f.ID)
 		}
+	}
+	// SKIPPED covers a procedure that was not completely run: performed checks
+	// keep their outcomes, but at least one check must not have been executed.
+	if d.Result == "SKIPPED" && checks > 0 && notExecuted == 0 {
+		return fmt.Errorf("SKIPPED requires at least one check to be NOT_EXECUTED")
 	}
 	if len(missing) > 0 && d.Result == "PASS" {
 		return fmt.Errorf("required inputs are missing: %s", strings.Join(missing, ", "))
@@ -57,9 +66,6 @@ func finalCheck(id string, d DraftData) (string, error) {
 	}
 	if d.Result == "PASS" && answer.Outcome != "PASS" {
 		return "", fmt.Errorf("PASS requires check %q to pass", id)
-	}
-	if d.Result == "SKIPPED" && answer.Outcome != "NOT_EXECUTED" {
-		return "", fmt.Errorf("SKIPPED requires check %q to be NOT_EXECUTED", id)
 	}
 	return answer.Outcome, nil
 }
