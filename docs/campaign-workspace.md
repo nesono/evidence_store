@@ -62,20 +62,21 @@ an earlier campaign.
 
 ## Software changes during a campaign
 
-When a fix is deployed during a campaign, **Change software** next to the
-campaign's software line takes a new branch and deployed revision. Attempts
-started from then on use it as their default; existing drafts and finalized
-attempts keep the software they were run with. Every change is recorded with
-the previous software, the actor and the time, and the latest one is shown
-under the software line. The execution's `context_changes` lists them newest
-first.
+Branch and deployed revision stay visible in the attempt editor, outside the
+collapsed **Details** section. **Change branch and revision** lets a tester set
+software defaults from the procedure they are working on; **Use for this run and
+future attempts** records the change on the campaign. With no results entered,
+the current draft and attempts started later use the new software.
 
-An attempt started before the latest change shows a hint with its old software.
-Repeating is optional: a draft without assessed checks offers **Use new
-software**, a draft with assessed checks offers **Close run and repeat with new
-software** (unassessed checks become NOT_EXECUTED, the run is finalized and a new
-attempt starts with the new software), and a finalized attempt offers **Repeat
-with new software**. Continuing without repeating keeps the old software.
+If the draft already has results, the confirmation keeps those results tied to
+the software they were recorded against. The campaign default changes for future
+attempts, while the current draft keeps its old branch and revision. Its notice
+then offers **Close run and repeat with new software**: the old run is finalized
+with its recorded results and unanswered checks marked NOT_EXECUTED, and a clean
+attempt starts with the new software. The tester can also keep working on the old
+run. Finalized attempts are never rewritten. Campaign-level **Change software**
+remains available from the workspace header. Every campaign change records the
+previous software, actor and time; `context_changes` lists changes newest first.
 
 ## Finish and reopen
 
@@ -119,12 +120,13 @@ Campaign executions use:
 
 Attempt save/finalize routes remain the same. Package listing also accepts `q`.
 Campaign reads require `evidence:read`; mutations require `evidence:write` and normal
-session CSRF checks. Product context is copied to new attempts as defaults;
-opening **Details** allows attempt-specific overrides. Overridden fields are
-highlighted in light yellow, including after saving and reopening. Restoring a
-default removes the highlight. Overrides do not change the campaign or subsequent
-attempts. Procedure identity and source permissions remain enforced. Location and
-Weather appear first; other default metadata is grouped inside Details.
+session CSRF checks. Product context is copied to new attempts as defaults.
+Ordinary attempt-specific software overrides do not change the campaign; use
+**Use for this run and future attempts** to update campaign defaults. Overridden
+fields are highlighted in light yellow, including after saving and reopening.
+Restoring a default removes the highlight. Procedure identity and source permissions
+remain enforced. Repository and other default metadata are grouped inside Details;
+Location and Weather appear first.
 Every attempt mutation locks its execution before the attempt; close cannot race
 with a new draft or silently discard another collaborator's saved work. Refresh
 after a lost close/reopen response to determine the authoritative state.

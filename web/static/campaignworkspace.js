@@ -251,9 +251,15 @@ export function mountCampaignWorkspace(root, me, drafts, packages, offline) {
     }
     if (execution?.id !== id) return;
     execution = current;
-    await offline.updateExecution(current);
-    offlineContextStale = false;
-    drafts.pauseStarts(false);
+    try {
+      await offline.updateExecution(current);
+      offlineContextStale = false;
+      drafts.pauseStarts(false);
+    } catch (error) {
+      offlineContextStale = true;
+      drafts.pauseStarts(true);
+      throw error;
+    }
     paint();
     await offlineStatus();
   }

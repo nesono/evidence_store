@@ -124,7 +124,7 @@ export function mountDraftManual(
   }
   function lockDefaults() {
     const open = el("draft-software-context").open;
-    for (const name of ["repo", "branch", "rcs_ref", "tags"]) field(name).readOnly = !open;
+    for (const name of ["repo", "tags"]) field(name).readOnly = !open;
     for (const name of ["location", "weather_conditions"]) field(name).readOnly = Object.hasOwn(metadataDefaults, name) && !open;
   }
   form.addEventListener("input", highlightOverrides);

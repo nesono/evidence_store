@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { draftControlsHTML, readDraftForm, softwareHint } from "../static/campaigndrafts.js";
+import { draftControlsHTML, hasAssessedResults, readDraftForm, softwareHint } from "../static/campaigndrafts.js";
 
 test("draft controls keep stable field IDs and escape entered values", () => {
   const procedure = {
@@ -68,6 +68,18 @@ test("form captures typed answers and preserves labels on previously saved links
   assert.throws(() => readDraftForm(form), /Select a check outcome/);
 });
 
+test("software changes distinguish unassessed drafts from drafts with recorded results", () => {
+  const procedure = { blocks: [
+    { check: { id: "visible" } },
+    { field: { id: "distance", type: "measurement", default: 0 } },
+    { field: { id: "note", type: "text" } },
+  ] };
+  assert.equal(hasAssessedResults({ answers: { distance: 0 } }, procedure), false);
+  assert.equal(hasAssessedResults({ answers: { visible: { outcome: "PASS" } } }, procedure), true);
+  assert.equal(hasAssessedResults({ answers: { distance: 2 } }, procedure), true);
+  assert.equal(hasAssessedResults({ notes: "Observed the fix" }, procedure), true);
+});
+
 test("the software hint appears only for attempts started before a software change", () => {
   const execution = { branch: "main", rcs_ref: "new", context_changes: [{ changed_at: "2026-11-26T12:00:00Z" }] };
   const attempt = (data, extra = {}) => ({ created_at: "2026-11-26T09:00:00Z", data: { branch: "main", ...data }, ...extra });
@@ -75,8 +87,8 @@ test("the software hint appears only for attempts started before a software chan
   assert.equal(softwareHint(attempt({ rcs_ref: "new" }), execution, 2), null);
   assert.equal(softwareHint(attempt({ rcs_ref: "old" }), { ...execution, context_changes: [] }, 2), null);
   assert.equal(softwareHint(attempt({ rcs_ref: "old" }, { created_at: "2026-11-26T13:00:00Z" }), execution, 2), null);
-  assert.equal(softwareHint(attempt({ rcs_ref: "old" }), execution, 0).kind, "adopt");
-  assert.equal(softwareHint(attempt({ rcs_ref: "old" }), execution, 2).kind, "close-and-repeat");
+  assert.equal(softwareHint(attempt({ rcs_ref: "old" }), execution, false).kind, "adopt");
+  assert.equal(softwareHint(attempt({ rcs_ref: "old" }), execution, true).kind, "close-and-repeat");
   assert.equal(softwareHint(attempt({ rcs_ref: "old" }, { finalized_at: "2026-11-26T10:00:00Z" }), execution, 2).kind, "repeat");
   assert.ok(softwareHint(attempt({ rcs_ref: "old" }), execution, 2).text.includes("old; the campaign now uses new"));
 });
