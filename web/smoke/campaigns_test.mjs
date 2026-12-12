@@ -452,7 +452,10 @@ test("shared campaign workspace starts, saves on navigation, retains conflicts a
   assert.match(await page.eval(`document.getElementById('campaign-work-progress').textContent`),/13\/13 Skipped/);
   await page.eval(`document.getElementById('campaign-work-close').click()`);
   await page.waitFor(`document.getElementById('campaign-work-close').textContent==='Finish campaign'`);
-  await page.eval(`document.querySelector('#campaign-work-procedures [data-procedure]').click()`);
+  // Skipped procedures are hidden until their filter is chosen.
+  await page.eval(`document.querySelector('#campaign-work-progress [data-progress-filter="skipped"]').click()`);
+  await page.waitFor(`document.querySelector('#campaign-work-procedures [data-procedure="patrol/display"]')`);
+  await page.eval(`document.querySelector('#campaign-work-procedures [data-procedure="patrol/display"]').click()`);
   await page.waitFor(`document.getElementById('campaign-draft-dialog').open && document.getElementById('campaign-draft-title').textContent.startsWith('Finalized:') && !document.getElementById('campaign-attempt-start').disabled`);
   await page.eval(`document.getElementById('campaign-work-history').open=true;document.getElementById('campaign-attempt-start').click()`);
   await page.waitFor(`!document.getElementById('campaign-draft-fields').disabled`);
@@ -641,6 +644,8 @@ test("prepared campaign survives offline reload, captures attachments and synchr
   await page.eval(`document.querySelector('#campaign-work-procedures [data-procedure]').click()`);
   await page.waitFor(`document.getElementById('campaign-draft-form').elements.notes.value === 'Offline notes survive reload'`);
   assert.match(await page.eval(`document.getElementById('campaign-draft-form').elements.observations.value`), /field.*\/api\/v1\/blobs\//);
+  // The resumed draft is still loading; a disabled Finalize ignores clicks.
+  await page.waitFor(`!document.getElementById('campaign-draft-fields').disabled && !document.getElementById('campaign-draft-finalize').disabled`);
   await page.eval(`(() => {
     const form = document.getElementById('campaign-draft-form');
     form.querySelector('[data-answer="status"]').value = 'PASS';
@@ -661,7 +666,7 @@ test("prepared campaign survives offline reload, captures attachments and synchr
   assert.equal(finalized[0].data.result, 'PASS');
   assert.ok(finalized[0].evidence_id);
   // A later shared edit must surface both versions and require a real choice.
-  await page.eval(`document.querySelectorAll('#campaign-work-procedures [data-procedure]')[1].click()`);
+  await page.eval(`document.querySelector('#campaign-work-procedures [data-procedure="patrol/check-1"]').click()`);
   await page.waitFor(`document.getElementById('campaign-draft-form').elements.procedure_ref.value === 'patrol/check-1'`);
   await page.eval(`document.getElementById('campaign-work-sync').click()`);
   await page.waitFor(`!document.getElementById('campaign-work-sync').disabled`);
@@ -737,7 +742,8 @@ test("prepared campaigns expose full paginated history online and label the offl
   await page.waitFor(`document.getElementById('campaign-work-title').textContent === '${e.name}' && !document.getElementById('campaign-work-prepare').disabled`);
   await page.eval(`document.getElementById('campaign-work-prepare').click()`);
   await page.waitFor(`document.getElementById('campaign-offline-status').textContent.startsWith('Prepared ')`);
-  await page.eval(`document.querySelector('#campaign-work-procedures [data-procedure]').click()`);
+  await page.eval(`document.querySelector('#campaign-work-progress [data-progress-filter="exercised"]').click()`);
+  await page.eval(`document.querySelector('#campaign-work-procedures [data-procedure="patrol/display"]').click()`);
   await page.waitFor(`document.querySelectorAll('#campaign-attempt-list [data-attempt-id]').length === 25`);
   await page.eval(`document.getElementById('campaign-attempt-next').click()`);
   await page.waitFor(`document.querySelectorAll('#campaign-attempt-list [data-attempt-id]').length === 5`);
@@ -745,7 +751,9 @@ test("prepared campaigns expose full paginated history online and label the offl
   await page.offline(true);
   await page.goto(url);
   await page.waitFor(`document.querySelector('#campaign-work-procedures [data-procedure]')`);
-  await page.eval(`document.querySelector('#campaign-work-procedures [data-procedure]').click()`);
+  await page.eval(`document.querySelector('#campaign-work-procedures [data-procedure="patrol/display"]') || document.querySelector('#campaign-work-progress [data-progress-filter="exercised"]').click()`);
+  await page.waitFor(`document.querySelector('#campaign-work-procedures [data-procedure="patrol/display"]')`);
+  await page.eval(`document.querySelector('#campaign-work-procedures [data-procedure="patrol/display"]').click()`);
   await page.waitFor(`document.getElementById('campaign-attempt-list-status').textContent.startsWith('Offline:')`);
   assert.equal(await page.eval(`document.querySelectorAll('#campaign-attempt-list [data-attempt-id]').length`), 1);
   await page.offline(false);

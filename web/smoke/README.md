@@ -68,7 +68,7 @@ database — in its own throwaway profile, never in yours.
 |---|---|---|
 | `SMOKE_BASE_URL` | `http://localhost:8000` | the store to test |
 | `CHROME` | first of the usual paths that exists | the browser binary |
-| `SMOKE_CDP_PORT` | `9223` | debugging port, kept off 9222 so it does not collide with a browser you are already driving |
+| `SMOKE_CDP_PORT` | a free port Chrome picks | fixed debugging port; leave unset when running several test files at once, since each needs its own |
 
 ## The `node --check` trap
 

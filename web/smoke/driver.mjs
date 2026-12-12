@@ -8,10 +8,13 @@
 // that needed a package manager would be the reason nobody ran it.
 
 import { spawn } from "node:child_process";
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync, rmSync } from "node:fs";
 import { setTimeout as sleep } from "node:timers/promises";
 
-const PORT = Number(process.env.SMOKE_CDP_PORT || 9223);
+// 0 lets Chrome pick a free port, so test files that node --test runs in
+// parallel each get their own browser instead of fighting over one port.
+const REQUESTED_PORT = Number(process.env.SMOKE_CDP_PORT || 0);
+let port = REQUESTED_PORT;
 
 // Where a Chrome tends to be. CHROME overrides, which is what a CI image with
 // its own path should set.
@@ -41,9 +44,10 @@ export function findChrome() {
 export async function launchChrome({ userDataDir } = {}) {
   const bin = findChrome();
   const dir = userDataDir || `/tmp/evidence-smoke-${process.pid}`;
+  rmSync(`${dir}/DevToolsActivePort`, { force: true });
   const child = spawn(bin, [
     "--headless=new",
-    `--remote-debugging-port=${PORT}`,
+    `--remote-debugging-port=${REQUESTED_PORT}`,
     `--user-data-dir=${dir}`,
     "--no-first-run",
     "--disable-background-networking",
@@ -51,19 +55,20 @@ export async function launchChrome({ userDataDir } = {}) {
 
   for (let i = 0; i < 60; i++) {
     try {
-      const r = await fetch(`http://localhost:${PORT}/json/version`);
+      if (!REQUESTED_PORT) port = Number(readFileSync(`${dir}/DevToolsActivePort`, "utf8").split("\n")[0]);
+      const r = await fetch(`http://localhost:${port}/json/version`);
       if (r.ok) return { close: () => child.kill() };
     } catch { /* not up yet */ }
     await sleep(250);
   }
   child.kill();
-  throw new Error(`Chrome did not open a debugging port on ${PORT} within 15s`);
+  throw new Error(`Chrome did not open a debugging port${REQUESTED_PORT ? ` on ${REQUESTED_PORT}` : ""} within 15s`);
 }
 
 // connect opens a session against a fresh tab.
 export async function connect(url) {
   const created = await fetch(
-    `http://localhost:${PORT}/json/new?${encodeURIComponent(url)}`, { method: "PUT" });
+    `http://localhost:${port}/json/new?${encodeURIComponent(url)}`, { method: "PUT" });
   const target = await created.json();
   const ws = new WebSocket(target.webSocketDebuggerUrl);
   await new Promise((resolve, reject) => {
