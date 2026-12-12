@@ -51,9 +51,9 @@ export async function campaignRequest(path, method = "GET", data) {
 export function localAttempt(entry) {
   const row = structuredClone(entry.row);
   if (entry.operations.length) row.data = structuredClone(entry.operations.at(-1).data);
-  return { ...row, local_version: entry.version, local_pending: !!(entry.create || entry.operations.length || entry.completion),
+  return { ...row, local_version: entry.version, local_pending: !!(entry.create || entry.operations.length || entry.completion || entry.repeatAfterCompletion),
     local_complete: !!entry.completion, local_error: entry.error || "", local_conflict: entry.conflict || null,
-    local_create_failed: !!(entry.create && entry.error && !entry.conflict) };
+    local_create_failed: !!(entry.create && entry.error && !entry.conflict), repeat_attempt_id: entry.repeatAttemptID || "" };
 }
 
 export function createCampaignOffline({ me, store = campaignStore(me?.subject || "anonymous"), request = campaignRequest,
@@ -112,6 +112,14 @@ export function createCampaignOffline({ me, store = campaignStore(me?.subject ||
     if (entry.completion || entry.row.finalized_at) throw new Error("This attempt is already completed. Synchronize or resolve its conflict first.");
     await retain(data);
     const operation = { operation_id: crypto.randomUUID(), data: structuredClone(data) };
+    if (entry.validationRejected) {
+      // A 422 confirms the rejected snapshot was not accepted. The next save is
+      // a complete replacement, so it supersedes that operation and its error.
+      entry.operations = [];
+      delete entry.error;
+      delete entry.conflict;
+      delete entry.validationRejected;
+    }
     // An operation with a revision may already have reached the server. Keep it
     // byte-for-byte until its response has been acknowledged on disk.
     if (entry.operations.length && !entry.operations.at(-1).revision) entry.operations.pop();
@@ -151,7 +159,12 @@ export function createCampaignOffline({ me, store = campaignStore(me?.subject ||
           const response = await uploadBlob(blob);
           if (!response.ok) throw Object.assign(new Error(`Attachment upload failed (HTTP ${response.status}).`), { status: response.status });
         }
-        entry.row = await request(`/campaign-attempts/${entry.row.id}`, "PUT", operation);
+        try {
+          entry.row = await request(`/campaign-attempts/${entry.row.id}`, "PUT", operation);
+        } catch (error) {
+          if (error.status === 422) error.validationRejected = true;
+          throw error;
+        }
         entry.operations.shift();
         await store.put("attempt", entry.row.id, entry);
       }
@@ -162,9 +175,36 @@ export function createCampaignOffline({ me, store = campaignStore(me?.subject ||
         delete entry.completion;
         await store.put("attempt", entry.row.id, entry);
       }
+      if (entry.repeatAfterCompletion && entry.row.finalized_at) {
+        entry.repeatAttemptID ||= crypto.randomUUID();
+        await store.put("attempt", entry.row.id, entry);
+        let repeat = await getEntry(entry.repeatAttemptID);
+        if (!repeat) {
+          const prepared = await api.prepared(entry.row.execution_id);
+          if (!prepared) throw new Error("The prepared campaign is unavailable; the completed run is retained and can be repeated after preparing again.");
+          const scenario = prepared.pkg.definition.scenarios.find(s => s.definition.procedure_ref === entry.row.procedure_ref);
+          if (!scenario) throw new Error("The repeated procedure is no longer in the prepared package.");
+          const defaults = scenario.definition.defaults;
+          const data = { repo: prepared.execution.repo, branch: prepared.execution.branch, rcs_ref: prepared.execution.rcs_ref, source: subject,
+            evidence_type: defaults.evidence_type, metadata: { ...defaults.metadata, tags: defaults.tags || [] }, answers: {}, result: "", notes: "" };
+          for (const { field } of scenario.procedure.blocks) if (field && !field.bind && Object.hasOwn(field, "default")) data.answers[field.id] = structuredClone(field.default);
+          const now = new Date().toISOString();
+          repeat = { row: { id: entry.repeatAttemptID, execution_id: entry.row.execution_id, campaign_id: prepared.pkg.id,
+            procedure_ref: entry.row.procedure_ref, owner: subject, revision: 0, created_at: now, updated_at: now, data },
+            create: { id: entry.repeatAttemptID, execution_id: entry.row.execution_id, procedure_ref: entry.row.procedure_ref },
+            operations: [], version: 0 };
+          await store.put("attempt", entry.repeatAttemptID, repeat);
+        }
+        await synchronize(repeat);
+        if (!repeat.error) {
+          entry.repeatAfterCompletion = false;
+          await store.put("attempt", entry.row.id, entry);
+        }
+      }
     } catch (error) {
       if (error.status >= 400 && error.status < 500 && ![401, 408, 429].includes(error.status)) {
         entry.error = error.message;
+        if (error.validationRejected) entry.validationRejected = true;
         if (error.status === 409 && !entry.conflict) {
           try { entry.conflict = await request(`/campaign-attempts/${entry.row.id}`); } catch { /* retain local copy regardless */ }
         }
@@ -249,9 +289,20 @@ export function createCampaignOffline({ me, store = campaignStore(me?.subject ||
       return localAttempt(entry);
     }); },
     async save(row, data) { return lock(() => saveEntry(row, data)); },
+    async queueRepeatAfterCompletion(row) { return lock(async () => {
+      const entry = await getEntry(row.id);
+      if (!entry || entry.version !== row.local_version) throw new Error("Local draft changed. Reopen it before repeating.");
+      if (entry.error) throw new Error("Resolve the failed save before closing this run to repeat.");
+      if (entry.row.finalized_at || entry.completion) throw new Error("This attempt is already completed.");
+      entry.repeatAfterCompletion = true;
+      entry.version++;
+      await store.put("attempt", row.id, entry);
+      return localAttempt(entry);
+    }); },
     async complete(row, finished_at) { return lock(async () => {
       const entry = await getEntry(row.id);
       if (!entry || entry.version !== row.local_version) throw new Error("Local draft changed. Reopen it before completing.");
+      if (entry.error) throw new Error("Resolve the failed save before completing this attempt.");
       entry.completion ||= { finished_at };
       entry.version++;
       await store.put("attempt", row.id, entry);
@@ -263,7 +314,10 @@ export function createCampaignOffline({ me, store = campaignStore(me?.subject ||
         const pending = (await store.all("attempt")).filter(e => localAttempt(e).local_pending);
         if (!pending.length) return;
         await identity();
-        for (const entry of pending) await synchronize(entry);
+        for (const queued of pending) {
+          const entry = await getEntry(queued.row.id);
+          if (entry && localAttempt(entry).local_pending) await synchronize(entry);
+        }
       });
     },
     async retryCreate(id) { return lock(async () => {

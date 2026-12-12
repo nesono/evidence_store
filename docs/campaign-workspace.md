@@ -32,7 +32,10 @@ state shown by a circle: grey outline for not started, yellow outline for in
 progress, solid green for PASS, solid red for FAIL, solid yellow for SKIPPED,
 and solid purple for ERROR. A pending retry takes precedence over the previous
 result; local completions remain in progress until synchronized. Hover or assistive
-technology exposes the state label. Titles and references are left-aligned on at
+technology exposes the state label. A procedure with checks also shows a bar and
+the number of assessed checks of its current attempt, e.g. 5/7: green passed, red
+failed, grey not run; the rest is still open. The API reports these counts as
+`checks` per procedure (`total`, `passed`, `failed`, `not_executed`). Titles and references are left-aligned on at
 most two lines; attempt history is available in the selected procedure. Select any procedure
 or use **Previous / Next procedure**. Instructions and the attempt form are inline
 in the workspace. Navigation saves changed drafts first; failed/conflicting saves
@@ -57,6 +60,23 @@ Reader access includes the full attempt history. Each New campaign flow starts a
 fresh selection and creation identity, even when its name and product context match
 an earlier campaign.
 
+## Software changes during a campaign
+
+When a fix is deployed during a campaign, **Change software** next to the
+campaign's software line takes a new branch and deployed revision. Attempts
+started from then on use it as their default; existing drafts and finalized
+attempts keep the software they were run with. Every change is recorded with
+the previous software, the actor and the time, and the latest one is shown
+under the software line. The execution's `context_changes` lists them newest
+first.
+
+An attempt started before the latest change shows a hint with its old software.
+Repeating is optional: a draft without assessed checks offers **Use new
+software**, a draft with assessed checks offers **Close run and repeat with new
+software** (unassessed checks become NOT_EXECUTED, the run is finalized and a new
+attempt starts with the new software), and a finalized attempt offers **Repeat
+with new software**. Continuing without repeating keeps the old software.
+
 ## Finish and reopen
 
 **Finish campaign** first saves the current editor, refreshes progress, and shows
@@ -68,9 +88,8 @@ the count of unfinished procedures/retries affected. Closing atomically:
 4. Supplies NOT_EXECUTED and a closure reason only for unanswered checks.
 5. Records the actor/time/reason in evidence and a campaign lifecycle event.
 
-Closure is a specific disposition of unfinished work. It can retain PASS/FAIL
-checks inside a SKIPPED attempt, unlike explicitly finalizing a wholly unexecuted
-procedure. Existing finalized evidence is never rewritten. Closure-generated
+Closure is a specific disposition of unfinished work. Like an explicitly
+finalized SKIPPED attempt, it retains the PASS/FAIL checks performed so far. Existing finalized evidence is never rewritten. Closure-generated
 timestamps describe the closure, not an invented time at which an unrun test ran.
 
 Closed campaigns are read-only. **Reopen campaign** preserves all history and the
@@ -94,6 +113,7 @@ New shared executions use:
 | `POST /api/v1/campaign-executions` | Start with client UUID `id`, `package_id`, `name`, `repo`, `branch`, `rcs_ref` |
 | `GET /api/v1/campaign-executions/{id}` | Identity, revision, lifecycle and ordered procedure progress |
 | `PUT /api/v1/campaign-executions/{id}/state` | `{revision, closed}`; stale requests return 409 |
+| `PUT /api/v1/campaign-executions/{id}/context` | `{revision, branch, rcs_ref}`: software for attempts started from now on; 409 when stale, closed or unchanged |
 | `POST /api/v1/campaign-attempts` | `{id, execution_id, procedure_ref}`; returns/resumes the shared draft |
 | `GET /api/v1/campaign-attempts?execution_id=…&procedure_ref=…` | Paginated shared attempt history |
 

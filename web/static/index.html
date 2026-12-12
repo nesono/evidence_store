@@ -17,7 +17,7 @@
          change that needs both halves renders half-built until they reload.
          A new query is a new cache key: bump it (and SHELL and VERSION in
          sw.js) whenever this page and a stylesheet change together. -->
-    <link rel="stylesheet" href="app.css?v=56">
+    <link rel="stylesheet" href="app.css?v=62">
     <link rel="manifest" href="manifest.webmanifest">
     <link rel="icon" href="icon.svg" type="image/svg+xml">
     <!-- iOS reads this one, and only a PNG. Installing to the Home Screen is
@@ -115,7 +115,7 @@
             <section id="campaign-workspace" hidden>
                 <div class="campaign-toolbar"><button id="campaign-work-back" type="button" class="secondary outline">← Back</button><button id="campaign-work-refresh" type="button" class="secondary outline" title="Save current edits and reload campaign status and progress from the server">Refresh campaign</button><button id="campaign-work-close" type="button" class="secondary outline">Finish campaign</button><button id="campaign-work-prepare" type="button" class="secondary outline">Prepare offline</button><button id="campaign-work-sync" type="button" class="secondary outline">Synchronize local work</button></div>
                 <p id="campaign-offline-status" role="status"></p>
-                <div class="campaign-work-heading"><h2 id="campaign-work-title"></h2><span id="campaign-work-state" class="campaign-state-badge"></span></div><p id="campaign-work-context" class="commit-ref"></p><div id="campaign-work-progress"></div><p id="campaign-work-status" role="status"></p>
+                <div class="campaign-work-heading"><h2 id="campaign-work-title"></h2><span id="campaign-work-state" class="campaign-state-badge"></span></div><div class="campaign-work-software"><p id="campaign-work-context" class="commit-ref"></p><button id="campaign-software-change" type="button" class="secondary outline" hidden>Change software</button></div><form id="campaign-software-form" class="campaign-software-form" hidden><label>Branch <input name="branch" required autocomplete="off"></label><label>Deployed revision <input name="rcs_ref" required autocomplete="off"></label><button type="submit">Use for procedures started from now on</button><button id="campaign-software-cancel" type="button" class="secondary outline">Cancel</button></form><p id="campaign-software-history" class="campaign-software-history"></p><div id="campaign-work-progress"></div><p id="campaign-work-status" role="status"></p>
                 <div class="campaign-work-layout">
                     <aside aria-label="Campaign procedures"><label>Find a procedure<input id="campaign-work-search" type="search" placeholder="Procedure title or reference"></label><ul id="campaign-work-procedures" class="campaign-run-list"></ul></aside>
                     <section>
@@ -207,6 +207,7 @@
                 <article>
                     <header><h2 id="campaign-draft-title">Attempt draft</h2></header>
                     <p id="campaign-draft-identity"></p>
+                    <p id="campaign-software-hint" class="campaign-software-hint" role="status" hidden><span id="campaign-software-hint-text"></span> <button id="campaign-software-hint-action" type="button" class="secondary"></button></p>
                     <form id="campaign-draft-form" novalidate>
                         <fieldset id="campaign-draft-fields">
                             <details id="draft-software-context">
@@ -249,16 +250,17 @@
                             </section>
                             <section class="campaign-step-results" aria-labelledby="campaign-step-results-title">
                                 <h3 id="campaign-step-results-title">Procedure steps and individual checks</h3>
-                                <p>Record what happened at each check. These outcomes are separate from the verdict for the entire procedure.</p>
+                                <p>Record what happened at each check: passed, failed or not run.</p>
                                 <div id="campaign-draft-controls"></div>
                             </section>
                             <fieldset id="campaign-overall-result" aria-describedby="campaign-overall-result-help">
                                 <legend class="draft-required-label">Overall procedure result <small>(required to finalize)</small></legend>
-                                <p id="campaign-overall-result-help">Your verdict for this entire attempt, not one step and not the whole campaign. Select it explicitly after assessing the checks; their outcomes do not select it automatically.</p>
+                                <p id="campaign-result-summary" hidden><span id="campaign-result-text"></span> <button id="campaign-result-change" type="button" class="secondary outline">Change</button></p>
+                                <p id="campaign-overall-result-help">Your verdict for this entire attempt, not one step and not the whole campaign. With checks it follows from them: all passed is PASS, any failed is FAIL, otherwise SKIPPED.</p>
                                 <label><input type="radio" name="result" value="PASS"> <span><strong>PASS — procedure passed</strong><small>All checks passed and required inputs are recorded.</small></span></label>
                                 <label><input type="radio" name="result" value="FAIL"> <span><strong>FAIL — procedure failed</strong><small>The test established a failure of the behavior being tested.</small></span></label>
                                 <label><input type="radio" name="result" value="ERROR"> <span><strong>ERROR — no meaningful overall result</strong><small>Infrastructure or preconditions prevented an assessment; explain in notes.</small></span></label>
-                                <label><input type="radio" name="result" value="SKIPPED"> <span><strong>SKIPPED — procedure not run</strong><small>The test was deliberately not executed; explain in notes.</small></span></label>
+                                <label><input type="radio" name="result" value="SKIPPED"> <span><strong>SKIPPED — procedure not completely run</strong><small>At least one check was not executed; performed checks keep their outcome. Explain in notes.</small></span></label>
                             </fieldset>
                             <label>Tester notes <small>(required for ERROR/SKIPPED, missing required inputs, or FAIL without a failed check)</small><textarea name="notes" rows="3"></textarea></label>
                             <label>Test log <small>(Markdown, paste/drop images and videos)</small><textarea name="observations" rows="8" placeholder="What you observed during the test"></textarea></label>

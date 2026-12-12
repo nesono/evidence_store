@@ -126,6 +126,58 @@ func TestSharedCampaignCloseReopenPreservesWork(t *testing.T) {
 	assert.Equal(t, 3, e.Procedures[0].Attempts)
 }
 
+func TestSharedCampaignProgressCountsCheckOutcomesOfTheCurrentAttempt(t *testing.T) {
+	ctx := context.Background()
+	s, e := executionFixture(t)
+	e, err := s.GetExecution(ctx, e.ID)
+	require.NoError(t, err)
+	require.NotNil(t, e.Procedures[0].Checks)
+	total := e.Procedures[0].Checks.Total
+	assert.Equal(t, store.CheckProgress{Total: total}, *e.Procedures[0].Checks)
+
+	a, _, err := s.StartExecutionAttempt(ctx, e.ID, uuid.New(), e.Procedures[0].ProcedureRef, "alice")
+	require.NoError(t, err)
+	data := a.Data
+	data.Answers["visible"] = json.RawMessage(`{"outcome":"PASS"}`)
+	_, err = s.SaveAttempt(ctx, a.ID, "alice", a.Revision, uuid.New(), data, testBlobStore)
+	require.NoError(t, err)
+
+	e, err = s.GetExecution(ctx, e.ID)
+	require.NoError(t, err)
+	assert.Equal(t, store.CheckProgress{Total: total, Passed: 1}, *e.Procedures[0].Checks)
+}
+
+func TestSharedCampaignSoftwareChangeAppliesToAttemptsStartedAfterwards(t *testing.T) {
+	ctx := context.Background()
+	s, e := executionFixture(t)
+	e, err := s.GetExecution(ctx, e.ID)
+	require.NoError(t, err)
+	ref := e.Procedures[0].ProcedureRef
+
+	changed, err := s.SetExecutionContext(ctx, e.ID, e.Revision, "fix/brakes", "fixed-revision", "bob")
+
+	require.NoError(t, err)
+	assert.Equal(t, "fixed-revision", changed.RCSRef)
+	require.Len(t, changed.ContextChanges, 1)
+	assert.Equal(t, store.CampaignContextChange{Branch: "fix/brakes", RCSRef: "fixed-revision", PreviousBranch: e.Branch,
+		PreviousRCSRef: e.RCSRef, Actor: "bob", ChangedAt: changed.ContextChanges[0].ChangedAt}, changed.ContextChanges[0])
+	draft, _, err := s.StartExecutionAttempt(ctx, e.ID, uuid.New(), ref, "alice")
+	require.NoError(t, err)
+	assert.Equal(t, "fix/brakes", draft.Data.Branch)
+	assert.Equal(t, "fixed-revision", draft.Data.RCSRef)
+
+	_, err = s.SetExecutionContext(ctx, e.ID, e.Revision, "main", "other", "bob")
+	require.ErrorIs(t, err, store.ErrCampaignConflict, "a stale revision is rejected")
+	changed, err = s.GetExecution(ctx, e.ID)
+	require.NoError(t, err)
+	changed, err = s.SetExecutionContext(ctx, e.ID, changed.Revision, "main", "next-revision", "bob")
+	require.NoError(t, err)
+	assert.Len(t, changed.ContextChanges, 2)
+	kept, err := s.GetAttempt(ctx, draft.ID, "alice")
+	require.NoError(t, err)
+	assert.Equal(t, "fixed-revision", kept.Data.RCSRef, "a draft started before a change keeps its software")
+}
+
 func TestSharedCampaignAttemptContextOverride(t *testing.T) {
 	ctx := context.Background()
 	s, e := executionFixture(t)
