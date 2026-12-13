@@ -743,6 +743,10 @@ test("prepared software changes update the local context and queued repeats star
   assert.match(defaultsNotice, /Campaign branch: fix\/brakes/);
   assert.match(defaultsNotice, /Campaign revision: fixed-build/);
   assert.equal(await page.eval(`document.querySelector('#campaign-software-hint button')`), null);
+  const historyNotice = await page.eval(`document.getElementById('campaign-software-history').textContent`);
+  assert.match(historyNotice, /^Changed .+ by user:tester$/);
+  assert.equal(await page.eval(`document.getElementById('campaign-attempt-software').contains(document.getElementById('campaign-software-history'))`), true);
+  assert.ok(!historyNotice.includes('fixed-build'));
   assert.equal(e.rcs_ref, 'fixed-build', 'future attempts use the new campaign default');
   assert.equal(await page.eval(`document.getElementById('campaign-draft-form').elements.rcs_ref.value`), 'old-build', 'the assessed draft keeps its original software');
   assert.equal(await page.eval(`document.getElementById('campaign-draft-form').elements.branch.classList.contains('draft-overridden')`), true);

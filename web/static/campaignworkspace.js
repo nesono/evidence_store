@@ -24,14 +24,13 @@ export function checkProgressHTML(checks) {
     `<span class="check-progress-not-run" style="width:${share(notRun)}"></span></span><span class="check-progress-count">${assessed}/${total}</span></span>`;
 }
 
-// The latest software change of a campaign as one line, e.g. "Software changed 12:40 by bob: abb49e6 → abc1234".
+// Keep the latest software-change attribution short; branch and revision are
+// already shown in the Software under test fields.
 export function softwareChangeText(changes) {
   const latest = changes?.[0];
   if (!latest) return "";
   const when = new Date(latest.changed_at).toLocaleString([], { dateStyle: "short", timeStyle: "short" });
-  const from = latest.previous_branch === latest.branch ? latest.previous_rcs_ref : `${latest.previous_branch} · ${latest.previous_rcs_ref}`;
-  const more = changes.length > 1 ? ` (${changes.length} changes in this campaign)` : "";
-  return `Software changed ${when} by ${latest.actor}: ${from} → ${latest.branch} · ${latest.rcs_ref}. Procedures started earlier keep their software.${more}`;
+  return `Changed ${when} by ${latest.actor}`;
 }
 
 export function procedureState(procedure, local) {

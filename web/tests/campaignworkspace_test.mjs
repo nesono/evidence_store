@@ -85,12 +85,14 @@ test("check progress shows assessed of total checks and nothing without checks",
   assert.equal(checkProgressHTML(undefined), "");
 });
 
-test("the latest software change names old and new software and keeps earlier procedures", () => {
+test("the latest software change notice only names when and who changed it", () => {
   const text = softwareChangeText([
     { branch: "main", rcs_ref: "abc1234", previous_branch: "main", previous_rcs_ref: "abb49e6", actor: "bob", changed_at: "2026-11-26T11:40:00Z" },
     { branch: "main", rcs_ref: "abb49e6", previous_branch: "dev", previous_rcs_ref: "1111111", actor: "amy", changed_at: "2026-11-26T08:00:00Z" },
   ]);
-  assert.ok(text.includes("by bob: abb49e6 → main · abc1234"));
-  assert.ok(text.includes("2 changes"));
+  assert.match(text, /^Changed .+ by bob$/);
+  assert.ok(!text.includes("abc1234"));
+  assert.ok(!text.includes("abb49e6"));
+  assert.ok(!text.includes("2 changes"));
   assert.equal(softwareChangeText(undefined), "");
 });

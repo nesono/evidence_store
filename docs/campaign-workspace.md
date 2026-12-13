@@ -70,13 +70,15 @@ the current draft and attempts started later use the new software.
 
 If the draft already has results, the confirmation keeps those results tied to
 the software they were recorded against. The campaign default changes for future
-attempts, while the current draft keeps its old branch and revision. Its notice
-then offers **Close run and repeat with new software**: the old run is finalized
-with its recorded results and unanswered checks marked NOT_EXECUTED, and a clean
-attempt starts with the new software. The tester can also keep working on the old
-run. Finalized attempts are never rewritten. Campaign-level **Change software**
-remains available from the workspace header. Every campaign change records the
-previous software, actor and time; `context_changes` lists changes newest first.
+attempts, while the current draft keeps its old branch and revision. The notice
+shows the campaign branch and revision; the Software under test box shows only
+when and who made the latest change. It offers **Close run and repeat with new
+software**: the old run is finalized with its recorded results and unanswered
+checks marked NOT_EXECUTED, and a clean attempt starts with the new software. The
+tester can also keep working on the old run. Finalized attempts are never rewritten.
+Campaign-level **Change software** remains available from the workspace header.
+Every campaign change records the previous software, actor and time;
+`context_changes` lists changes newest first.
 
 ## Finish and reopen
 
