@@ -1026,7 +1026,7 @@ export function mountCampaignDrafts(root, me, offline) {
         await listDrafts();
       }
     },
-    updateExecution(execution) { if (context?.execution?.id === execution.id) { context.execution = execution; setBusy(busy); syncSoftwareHint(); } },
+    updateExecution(execution) { if (context?.execution?.id === execution.id) { context.execution = execution; manual.updateExecution(execution); setBusy(busy); syncSoftwareHint(); } },
     pauseStarts(value) { startsPaused = value; setBusy(busy); },
     clear() {
       clearTimeout(autosaveTimer);

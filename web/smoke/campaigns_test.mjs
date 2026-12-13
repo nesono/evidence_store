@@ -745,6 +745,8 @@ test("prepared software changes update the local context and queued repeats star
   assert.equal(await page.eval(`document.querySelector('#campaign-software-hint button')`), null);
   assert.equal(e.rcs_ref, 'fixed-build', 'future attempts use the new campaign default');
   assert.equal(await page.eval(`document.getElementById('campaign-draft-form').elements.rcs_ref.value`), 'old-build', 'the assessed draft keeps its original software');
+  assert.equal(await page.eval(`document.getElementById('campaign-draft-form').elements.branch.classList.contains('draft-overridden')`), true);
+  assert.equal(await page.eval(`document.getElementById('campaign-draft-form').elements.rcs_ref.classList.contains('draft-overridden')`), true);
   await page.eval(`window.confirm = () => true; document.getElementById('campaign-attempt-software-hint-action').click()`);
   await page.waitFor(`document.getElementById('campaign-draft-status').textContent.includes('Synchronize to confirm')`);
   assert.equal(await page.eval(`document.getElementById('campaign-draft-fields').disabled`), true);
@@ -763,6 +765,8 @@ test("prepared software changes update the local context and queued repeats star
     document.getElementById('campaign-attempt-software-apply').click();
   })()`);
   await page.waitFor(`document.getElementById('campaign-draft-form').elements.rcs_ref.value === 'next-build' && document.getElementById('campaign-draft-status').textContent.includes('Software updated for this run and future attempts')`);
+  assert.equal(await page.eval(`document.getElementById('campaign-draft-form').elements.branch.classList.contains('draft-overridden')`), false);
+  assert.equal(await page.eval(`document.getElementById('campaign-draft-form').elements.rcs_ref.classList.contains('draft-overridden')`), false);
   assert.equal(e.rcs_ref, 'next-build', 'an unassessed draft adopts the software and future attempts use it');
   await page.eval(`document.getElementById('campaign-work-sync').click()`);
   await page.waitFor(`!document.getElementById('campaign-work-sync').disabled`);

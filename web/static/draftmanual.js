@@ -392,6 +392,11 @@ export function mountDraftManual(
       highlightOverrides();
       preview();
     },
+    updateExecution(execution) {
+      if (!restoredID) return;
+      defaultValues = { ...defaultValues, repo: execution.repo, branch: execution.branch, rcs_ref: execution.rcs_ref };
+      highlightOverrides();
+    },
     async prepare(data) {
       if (operations)
         throw new Error(
