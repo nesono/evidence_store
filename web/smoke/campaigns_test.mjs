@@ -613,8 +613,8 @@ test("Details deliberately unlocks defaults and keeps overridden fields highligh
   assert.ok(layout.statusTop >= layout.actionBottom);
   assert.deepEqual(layout.lines, [{align:'left',nowrap:'nowrap'},{align:'left',nowrap:'nowrap'}]);
   assert.equal(layout.state, 'In progress');
-  assert.equal(await page.eval(`document.getElementById('campaign-draft-fields').firstElementChild.id`), 'campaign-attempt-software');
-  assert.equal(await page.eval(`document.getElementById('campaign-attempt-software').nextElementSibling.id`), 'draft-software-context');
+  assert.equal(await page.eval(`document.getElementById('campaign-attempt-software').nextElementSibling.id`), 'campaign-draft-fields');
+  assert.equal(await page.eval(`document.getElementById('campaign-draft-fields').firstElementChild.id`), 'draft-software-context');
   assert.equal(await page.eval(`document.getElementById('draft-software-context').open`), false);
   assert.equal(await page.eval(`document.getElementById('campaign-draft-form').elements.branch.readOnly`), true);
   assert.match(await page.eval(`getComputedStyle(document.getElementById('campaign-draft-form').elements.branch).fontFamily`), /ui-monospace|monospace/i);
@@ -739,9 +739,13 @@ test("prepared software changes update the local context and queued repeats star
   await page.eval(`window.confirm = () => true; document.getElementById('campaign-attempt-software-apply').click()`);
   await page.waitFor(`document.getElementById('campaign-draft-status').textContent.includes('results remain on main')`);
   assert.equal(await page.eval(`document.getElementById('campaign-software-hint').dataset.kind`), 'close-and-repeat');
+  const defaultsNotice = await page.eval(`document.getElementById('campaign-software-hint').textContent`);
+  assert.match(defaultsNotice, /Campaign branch: fix\/brakes/);
+  assert.match(defaultsNotice, /Campaign revision: fixed-build/);
+  assert.equal(await page.eval(`document.querySelector('#campaign-software-hint button')`), null);
   assert.equal(e.rcs_ref, 'fixed-build', 'future attempts use the new campaign default');
   assert.equal(await page.eval(`document.getElementById('campaign-draft-form').elements.rcs_ref.value`), 'old-build', 'the assessed draft keeps its original software');
-  await page.eval(`window.confirm = () => true; document.getElementById('campaign-software-hint-action').click()`);
+  await page.eval(`window.confirm = () => true; document.getElementById('campaign-attempt-software-hint-action').click()`);
   await page.waitFor(`document.getElementById('campaign-draft-status').textContent.includes('Synchronize to confirm')`);
   assert.equal(await page.eval(`document.getElementById('campaign-draft-fields').disabled`), true);
   await page.eval(`document.getElementById('campaign-work-sync').click()`);

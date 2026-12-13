@@ -207,22 +207,22 @@
                 <article>
                     <header><h2 id="campaign-draft-title">Attempt draft</h2></header>
                     <p id="campaign-draft-identity"></p>
-                    <p id="campaign-software-hint" class="campaign-software-hint" role="status" hidden><span id="campaign-software-hint-text"></span> <button id="campaign-software-hint-action" type="button" class="secondary"></button></p>
+                    <p id="campaign-software-hint" class="campaign-software-hint" role="status" hidden>Campaign branch: <code id="campaign-software-hint-branch" class="commit-ref"></code><br>Campaign revision: <code id="campaign-software-hint-revision" class="commit-ref"></code></p>
                     <form id="campaign-draft-form" novalidate>
+                        <section id="campaign-attempt-software" class="campaign-control" aria-label="Software under test">
+                            <h3>Software under test</h3>
+                            <div class="grid">
+                                <label>Branch <small>(required to finalize)</small><input name="branch" type="text" aria-required="true" readonly></label>
+                                <label>Deployed revision <small>(required to finalize)</small><input name="rcs_ref" type="text" placeholder="Actual commit or release" aria-required="true" readonly></label>
+                            </div>
+                            <div class="test-log-tools">
+                                <button id="campaign-attempt-software-edit" type="button" class="secondary outline">Change branch and revision</button>
+                                <button id="campaign-attempt-software-apply" type="button" hidden>Use for this run and future attempts</button>
+                                <button id="campaign-attempt-software-cancel" type="button" class="secondary outline" hidden>Cancel</button>
+                                <button id="campaign-attempt-software-hint-action" type="button" class="secondary" hidden></button>
+                            </div>
+                        </section>
                         <fieldset id="campaign-draft-fields">
-                            <section id="campaign-attempt-software" class="campaign-control" aria-label="Software under test">
-                                <h3>Software under test</h3>
-                                <div class="grid">
-                                    <label>Branch <small>(required to finalize)</small><input name="branch" type="text" aria-required="true" readonly></label>
-                                    <label>Deployed revision <small>(required to finalize)</small><input name="rcs_ref" type="text" placeholder="Actual commit or release" aria-required="true" readonly></label>
-                                </div>
-                                <p id="campaign-attempt-software-status" role="status">This attempt records the software it was run against.</p>
-                                <div class="test-log-tools">
-                                    <button id="campaign-attempt-software-edit" type="button" class="secondary outline">Change branch and revision</button>
-                                    <button id="campaign-attempt-software-apply" type="button" hidden>Use for this run and future attempts</button>
-                                    <button id="campaign-attempt-software-cancel" type="button" class="secondary outline" hidden>Cancel</button>
-                                </div>
-                            </section>
                             <details id="draft-software-context">
                                 <summary id="draft-software-summary">Details</summary>
                                 <p>Repository, evidence type, source, tags and custom metadata. Branch and deployed revision are shown above. A saved attempt keeps its own software context; use the software controls to update campaign defaults for later attempts.</p>

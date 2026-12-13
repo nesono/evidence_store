@@ -90,5 +90,7 @@ test("the software hint appears only for attempts started before a software chan
   assert.equal(softwareHint(attempt({ rcs_ref: "old" }), execution, false).kind, "adopt");
   assert.equal(softwareHint(attempt({ rcs_ref: "old" }), execution, true).kind, "close-and-repeat");
   assert.equal(softwareHint(attempt({ rcs_ref: "old" }, { finalized_at: "2026-11-26T10:00:00Z" }), execution, 2).kind, "repeat");
-  assert.ok(softwareHint(attempt({ rcs_ref: "old" }), execution, 2).text.includes("old; the campaign now uses new"));
+  const hint = softwareHint(attempt({ rcs_ref: "old" }), execution, true);
+  assert.equal(hint.campaignBranch, "main");
+  assert.equal(hint.campaignRevision, "new");
 });

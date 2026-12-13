@@ -43,13 +43,12 @@ export function softwareHint(attempt, execution, hasResults) {
   const { branch = "", rcs_ref: rcsRef = "" } = attempt.data || {};
   if (branch === execution.branch && rcsRef === execution.rcs_ref) return null;
   if (new Date(attempt.created_at) > new Date(latest.changed_at)) return null;
-  const from = branch === execution.branch ? rcsRef : `${branch} · ${rcsRef}`;
-  const to = branch === execution.branch ? execution.rcs_ref : `${execution.branch} · ${execution.rcs_ref}`;
+  const campaignSoftware = { campaignBranch: execution.branch, campaignRevision: execution.rcs_ref };
   if (attempt.finalized_at)
-    return { kind: "repeat", text: `This run used ${from}; the campaign now uses ${to}.`, action: "Repeat with new software" };
+    return { ...campaignSoftware, kind: "repeat", action: "Repeat with new software" };
   if (!hasResults)
-    return { kind: "adopt", text: `Started with ${from}, nothing recorded yet; the campaign now uses ${to}.`, action: "Use new software" };
-  return { kind: "close-and-repeat", text: `Checks so far ran with ${from}; the campaign now uses ${to}. Continue here, or close this run and repeat the procedure.`, action: "Close run and repeat with new software" };
+    return { ...campaignSoftware, kind: "adopt", action: "Use new software" };
+  return { ...campaignSoftware, kind: "close-and-repeat", action: "Close run and repeat with new software" };
 }
 
 export function hasAssessedResults(data = {}, procedure = { blocks: [] }) {
@@ -279,6 +278,7 @@ export function mountCampaignDrafts(root, me, offline) {
     el("campaign-attempt-software-apply").disabled = !writable || busy;
     el("campaign-attempt-software-cancel").hidden = !softwareEditing;
     el("campaign-attempt-software-cancel").disabled = !writable || busy;
+    el("campaign-attempt-software-hint-action").disabled = !allowed || busy || attempt?.local_complete || !!context?.execution?.closed_at;
   }
   function setBusy(value) {
     busy = value;
@@ -329,7 +329,6 @@ export function mountCampaignDrafts(root, me, offline) {
       radio.checked = radio.value === row.data.result;
     manualResult = Boolean(row.data.result) && row.data.result !== derivedResult(scenario.procedure, row.data.answers || {});
     manual.restore(row, scenario.definition, context.execution);
-    syncSoftwareContextStatus();
     el("draft-software-context").querySelector("p").textContent = context.execution
       ? "Repository, evidence type, source, tags and custom metadata. Ordinary attempt overrides apply only to this attempt; use the software controls to change future campaign defaults."
       : "Repository, evidence type, source, tags and custom metadata. Confirm the actual deployed build shown above.";
@@ -628,18 +627,6 @@ export function mountCampaignDrafts(root, me, offline) {
     }
   }
 
-  function syncSoftwareContextStatus() {
-    if (!attempt) return;
-    const branch = attempt.data.branch || "(no branch)";
-    const rcsRef = attempt.data.rcs_ref || "(no revision)";
-    const execution = context?.execution;
-    el("campaign-attempt-software-status").textContent = execution
-      ? branch === execution.branch && rcsRef === execution.rcs_ref
-        ? "This run uses the campaign's current software. Use the button below to change this run and future defaults."
-        : `This run stays on ${branch} · ${rcsRef}; campaign defaults are ${execution.branch} · ${execution.rcs_ref}.`
-      : `This run uses ${branch} · ${rcsRef}. Changes apply to this attempt only.`;
-  }
-
   function syncSoftwareHint() {
     let data = attempt?.data || {};
     try { data = readDraftForm(form, attempt?.data.answers); } catch { /* use the saved snapshot */ }
@@ -651,10 +638,13 @@ export function mountCampaignDrafts(root, me, offline) {
       ? forcedHint || softwareHint(attempt, context.execution, hasResults)
       : null;
     el("campaign-software-hint").hidden = !hint;
+    const action = el("campaign-attempt-software-hint-action");
+    action.hidden = !hint;
     if (!hint) return;
     el("campaign-software-hint").dataset.kind = hint.kind;
-    el("campaign-software-hint-text").textContent = hint.text;
-    el("campaign-software-hint-action").textContent = hint.action;
+    el("campaign-software-hint-branch").textContent = hint.campaignBranch;
+    el("campaign-software-hint-revision").textContent = hint.campaignRevision;
+    action.textContent = hint.action;
   }
 
   async function applySoftwareDefaults() {
@@ -713,8 +703,9 @@ export function mountCampaignDrafts(root, me, offline) {
           repeatSoftwareHint = {
             branch: proposed.branch,
             rcs_ref: proposed.rcs_ref,
+            campaignBranch: proposed.branch,
+            campaignRevision: proposed.rcs_ref,
             kind: "close-and-repeat",
-            text: `This run has results for ${previousSoftware.branch} · ${previousSoftware.rcs_ref}; the campaign now uses ${proposed.branch} · ${proposed.rcs_ref}.`,
             action: "Close run and repeat with new software",
           };
         } else repeatSoftwareHint = null;
@@ -886,7 +877,7 @@ export function mountCampaignDrafts(root, me, offline) {
   });
   el("campaign-attempt-software-apply").addEventListener("click", applySoftwareDefaults);
   el("campaign-draft-finalize").addEventListener("click", finalize);
-  el("campaign-software-hint-action").addEventListener("click", followSoftwareHint);
+  el("campaign-attempt-software-hint-action").addEventListener("click", followSoftwareHint);
   el("campaign-attempt-start").addEventListener("click", start);
   el("campaign-attempt-refresh").addEventListener("click", () => listDrafts());
   el("campaign-attempt-prev").addEventListener("click", () =>
@@ -1035,7 +1026,7 @@ export function mountCampaignDrafts(root, me, offline) {
         await listDrafts();
       }
     },
-    updateExecution(execution) { if (context?.execution?.id === execution.id) { context.execution = execution; setBusy(busy); syncSoftwareContextStatus(); syncSoftwareHint(); } },
+    updateExecution(execution) { if (context?.execution?.id === execution.id) { context.execution = execution; setBusy(busy); syncSoftwareHint(); } },
     pauseStarts(value) { startsPaused = value; setBusy(busy); },
     clear() {
       clearTimeout(autosaveTimer);
