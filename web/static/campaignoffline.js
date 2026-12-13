@@ -267,7 +267,7 @@ export function createCampaignOffline({ me, store = campaignStore(me?.subject ||
       return (await store.all("attempt")).filter(e => e.row.execution_id === executionID && (ref === undefined || e.row.procedure_ref === ref))
         .map(localAttempt).sort((a,b) => b.created_at.localeCompare(a.created_at));
     },
-    async start(executionID, ref) { return lock(async () => {
+    async start(executionID, ref, id = crypto.randomUUID()) { return lock(async () => {
       const prepared = await api.prepared(executionID);
       if (!prepared) throw new Error("Prepare this campaign while connected before working offline.");
       const { execution, pkg } = prepared;
@@ -282,7 +282,7 @@ export function createCampaignOffline({ me, store = campaignStore(me?.subject ||
       const data = { repo: execution.repo, branch: execution.branch, rcs_ref: execution.rcs_ref, source: subject,
         evidence_type: defaults.evidence_type, metadata: { ...defaults.metadata, tags: defaults.tags || [] }, answers: {}, result: "", notes: "" };
       for (const { field } of scenario.procedure.blocks) if (field && !field.bind && Object.hasOwn(field, "default")) data.answers[field.id] = structuredClone(field.default);
-      const id = crypto.randomUUID(), now = new Date().toISOString();
+      const now = new Date().toISOString();
       const row = { id, execution_id: executionID, campaign_id: pkg.id, procedure_ref: ref, owner: subject, revision: 0, created_at: now, updated_at: now, data };
       const entry = { row, create: { id, execution_id: executionID, procedure_ref: ref }, operations: [], version: 0 };
       await store.put("attempt", id, entry);

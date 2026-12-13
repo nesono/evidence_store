@@ -137,6 +137,9 @@ func TestSharedCampaignProgressCountsCheckOutcomesOfTheCurrentAttempt(t *testing
 
 	a, _, err := s.StartExecutionAttempt(ctx, e.ID, uuid.New(), e.Procedures[0].ProcedureRef, "alice")
 	require.NoError(t, err)
+	e, err = s.GetExecution(ctx, e.ID)
+	require.NoError(t, err)
+	assert.False(t, e.Procedures[0].DraftStarted, "starting with defaults alone is not progress")
 	data := a.Data
 	data.Answers["visible"] = json.RawMessage(`{"outcome":"PASS"}`)
 	_, err = s.SaveAttempt(ctx, a.ID, "alice", a.Revision, uuid.New(), data, testBlobStore)
@@ -144,6 +147,7 @@ func TestSharedCampaignProgressCountsCheckOutcomesOfTheCurrentAttempt(t *testing
 
 	e, err = s.GetExecution(ctx, e.ID)
 	require.NoError(t, err)
+	assert.True(t, e.Procedures[0].DraftStarted, "a saved answer puts the procedure in progress")
 	assert.Equal(t, store.CheckProgress{Total: total, Passed: 1}, *e.Procedures[0].Checks)
 }
 

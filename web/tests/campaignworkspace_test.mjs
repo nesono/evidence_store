@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { campaignProgress, fuzzyMatch, procedureState, filteredProcedures, toggleProgressFilter, campaignProgressHTML, checkProgressHTML, softwareChangeText } from "../static/campaignworkspace.js";
+import { campaignProgress, campaignOriginalSoftware, fuzzyMatch, procedureState, filteredProcedures, toggleProgressFilter, campaignProgressHTML, checkProgressHTML, softwareChangeText } from "../static/campaignworkspace.js";
 
 test("campaign progress keeps skips and unfinished retries distinct from exercised procedures", () => {
   assert.deepEqual(campaignProgress([
@@ -8,9 +8,29 @@ test("campaign progress keeps skips and unfinished retries distinct from exercis
     { result: "FAIL", latest_id: "b", draft_id: "retry" },
     { result: "SKIPPED", latest_id: "c" },
     { result: "", draft_id: "draft" },
+    { result: "", draft_id: "empty-draft", draft_started: false },
     { result: "" },
-  ]), { total: 5, passed: 1, exercised: 2, skipped: 1, drafts: 2, unfinished: 3 });
+  ]), { total: 6, passed: 1, exercised: 2, skipped: 1, drafts: 2, unfinished: 4 });
 });
+test("the workspace baseline comes from the package, not its later campaign context", () => {
+  const execution = {
+    repo: "runtime/repo", branch: "main", rcs_ref: "new-build",
+    context_changes: [
+      { previous_branch: "release", previous_rcs_ref: "release-build" },
+      { previous_branch: "package-branch", previous_rcs_ref: "package-build" },
+    ],
+  };
+  const pkg = { definition: { manifest: { product: {
+    repository: "https://example.org/product", branch: "package-branch", commit: "package-build",
+  } } } };
+  assert.deepEqual(campaignOriginalSoftware(execution, pkg), {
+    repo: "https://example.org/product", branch: "package-branch", rcs_ref: "package-build",
+  });
+  assert.deepEqual(campaignOriginalSoftware(execution, { definition: { manifest: {} } }), {
+    repo: "runtime/repo", branch: "package-branch", rcs_ref: "package-build",
+  });
+});
+
 test("fuzzy procedure search accepts abbreviations, ignores case and treats symbols literally", () => {
   assert.equal(fuzzyMatch("Daily patrol / Display check", "dly dsp"), true);
   assert.equal(fuzzyMatch("Daily patrol", "PD"), false);
@@ -20,6 +40,7 @@ test("fuzzy procedure search accepts abbreviations, ignores case and treats symb
 
 test("procedure circles distinguish progress and every final outcome", () => {
   assert.equal(procedureState({}).kind, 'not-started');
+  assert.equal(procedureState({draft_id:'empty-draft', draft_started:false}).kind, 'not-started');
   assert.equal(procedureState({draft_id:'draft'}).kind, 'started');
   for (const [result, kind] of Object.entries({PASS:'passed',FAIL:'failed',SKIPPED:'skipped',ERROR:'error'})) {
     assert.equal(procedureState({result}).kind, kind);
@@ -46,6 +67,9 @@ test("progress filters include, exclude, toggle off, and combine with search", (
   assert.equal(toggleProgressFilter(included, "exercised", true), null);
   assert.deepEqual(refs(toggleProgressFilter(included, "passed")), ["a"]);
   assert.deepEqual(refs(null, "radio"), ["d"]);
+  const untouched = { procedure_ref: "untouched", title: "Untouched", draft_id: "empty", draft_started: false };
+  assert.deepEqual(filteredProcedures([untouched], "", { category: "drafts", inverted: false }), []);
+  assert.deepEqual(filteredProcedures([untouched], "", null).map(p => p.procedure_ref), ["untouched"]);
   assert.deepEqual(refs({category: "skipped", inverted: true}, "display"), ["a", "b"]);
   const local = new Map([["d", {local_pending: true}]]);
   assert.deepEqual(refs({category: "drafts", inverted: false}, "", local), ["a", "d"]);
@@ -85,12 +109,14 @@ test("check progress shows assessed of total checks and nothing without checks",
   assert.equal(checkProgressHTML(undefined), "");
 });
 
-test("the latest software change names old and new software and keeps earlier procedures", () => {
+test("the latest software change notice only names when and who changed it", () => {
   const text = softwareChangeText([
     { branch: "main", rcs_ref: "abc1234", previous_branch: "main", previous_rcs_ref: "abb49e6", actor: "bob", changed_at: "2026-11-26T11:40:00Z" },
     { branch: "main", rcs_ref: "abb49e6", previous_branch: "dev", previous_rcs_ref: "1111111", actor: "amy", changed_at: "2026-11-26T08:00:00Z" },
   ]);
-  assert.ok(text.includes("by bob: abb49e6 → main · abc1234"));
-  assert.ok(text.includes("2 changes"));
+  assert.match(text, /^Changed .+ by bob$/);
+  assert.ok(!text.includes("abc1234"));
+  assert.ok(!text.includes("abb49e6"));
+  assert.ok(!text.includes("2 changes"));
   assert.equal(softwareChangeText(undefined), "");
 });

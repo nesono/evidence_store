@@ -2,11 +2,13 @@ import { API_BASE, apiFetchNoRedirect, esc, mayDo } from "./common.js";
 import { ONLINE, onConnectionChange } from "./offline.js";
 import { packageListHTML, copyPackageCommit, campaignRepositoryHTML, campaignCommitHTML } from "./campaignview.js";
 
+const hasStartedDraft = (procedure) => procedure.draft_started ?? !!procedure.draft_id;
+
 export function campaignProgress(procedures = []) {
   const passed = procedures.filter(p => p.result === "PASS").length;
   const exercised = procedures.filter(p => ["PASS", "FAIL", "ERROR"].includes(p.result)).length;
   const skipped = procedures.filter(p => p.result === "SKIPPED").length;
-  const drafts = procedures.filter(p => p.draft_id).length;
+  const drafts = procedures.filter(hasStartedDraft).length;
   return { total: procedures.length, passed, exercised, skipped, drafts,
     unfinished: procedures.filter(p => p.draft_id || !p.latest_id).length };
 }
@@ -24,18 +26,30 @@ export function checkProgressHTML(checks) {
     `<span class="check-progress-not-run" style="width:${share(notRun)}"></span></span><span class="check-progress-count">${assessed}/${total}</span></span>`;
 }
 
-// The latest software change of a campaign as one line, e.g. "Software changed 12:40 by bob: abb49e6 → abc1234".
+// Keep the latest software-change attribution short; branch and revision are
+// already shown in the Software under test fields.
 export function softwareChangeText(changes) {
   const latest = changes?.[0];
   if (!latest) return "";
   const when = new Date(latest.changed_at).toLocaleString([], { dateStyle: "short", timeStyle: "short" });
-  const from = latest.previous_branch === latest.branch ? latest.previous_rcs_ref : `${latest.previous_branch} · ${latest.previous_rcs_ref}`;
-  const more = changes.length > 1 ? ` (${changes.length} changes in this campaign)` : "";
-  return `Software changed ${when} by ${latest.actor}: ${from} → ${latest.branch} · ${latest.rcs_ref}. Procedures started earlier keep their software.${more}`;
+  return `Changed ${when} by ${latest.actor}`;
+}
+
+// The workspace header remains the package's original product context. When a
+// legacy package has no product stamp, the oldest recorded campaign context is
+// the closest available original.
+export function campaignOriginalSoftware(execution, pkg) {
+  const product = pkg?.definition?.manifest?.product;
+  const original = execution.context_changes?.at(-1);
+  return {
+    repo: product?.repository || execution.repo,
+    branch: product?.branch || original?.previous_branch || execution.branch,
+    rcs_ref: product?.commit || original?.previous_rcs_ref || execution.rcs_ref,
+  };
 }
 
 export function procedureState(procedure, local) {
-  if (local?.local_pending || procedure.draft_id) return { kind: "started", label: local?.local_complete ? "Completed locally, waiting to synchronize" : "In progress" };
+  if (local?.local_pending || hasStartedDraft(procedure)) return { kind: "started", label: local?.local_complete ? "Completed locally, waiting to synchronize" : "In progress" };
   const results = { PASS: ["passed", "Passed"], FAIL: ["failed", "Failed"], SKIPPED: ["skipped", "Skipped"], ERROR: ["error", "Error"] };
   if (results[procedure.result]) {
     const [kind, label] = results[procedure.result];
@@ -50,7 +64,7 @@ export function campaignExecutionRows(campaigns) {
     const p = campaignProgress(c.procedures);
     const state = c.closed_at ? "Finalized" : "In progress";
     return `<tr class="campaign-execution-row"><td><button type="button" class="campaign-execution-name" data-execution="${esc(c.id)}"><span class="procedure-state procedure-state-${c.closed_at ? "passed" : "started"}" role="img" aria-label="${state}" title="${state}"></span><span>${esc(c.name)}</span></button></td>
-      <td>${campaignRepositoryHTML(c.repo)}</td><td>${esc(c.branch)}</td><td>${campaignCommitHTML(c.rcs_ref)}</td>
+      <td>${campaignRepositoryHTML(c.repo)}</td><td class="campaign-execution-branch">${esc(c.branch)}</td><td>${campaignCommitHTML(c.rcs_ref)}</td>
       <td class="campaign-progress-count">${p.exercised}/${p.total}</td><td class="campaign-progress-count">${p.passed}/${p.total}</td><td class="campaign-progress-count">${p.skipped}/${p.total}</td></tr>`;
   }).join("");
 }
@@ -71,7 +85,7 @@ const progressCategories = [
 ];
 
 export function matchesProgress(procedure, category, local) {
-  if (category === "drafts") return !!(procedure.draft_id || local?.local_pending);
+  if (category === "drafts") return !!(hasStartedDraft(procedure) || local?.local_pending);
   if (category === "exercised") return ["PASS", "FAIL", "ERROR"].includes(procedure.result);
   if (category === "passed") return procedure.result === "PASS";
   if (category === "skipped") return procedure.result === "SKIPPED";
@@ -185,9 +199,12 @@ export function mountCampaignWorkspace(root, me, drafts, packages, offline) {
     if (!execution) return;
     message("campaign-work-title", execution.name);
     message("campaign-work-state", execution.closed_at ? "Completed" : "Open");
-    message("campaign-work-context", `${execution.repo} · ${execution.branch} · ${execution.rcs_ref}`);
+    const originalSoftware = campaignOriginalSoftware(execution, definition);
+    message("campaign-work-context", `${originalSoftware.repo} · ${originalSoftware.branch} · ${originalSoftware.rcs_ref}`);
+    el("campaign-work-context").title = definition?.definition?.manifest?.product
+      ? "Original product context from the campaign package"
+      : "Original campaign context (the package has no product stamp)";
     message("campaign-software-history", softwareChangeText(execution.context_changes));
-    el("campaign-software-change").hidden = !writable || !!execution.closed_at || localView;
     el("campaign-work-progress").innerHTML = campaignProgressHTML(execution, progressFilter, localAttempts);
     el("campaign-work-close").textContent = execution.closed_at ? "Reopen campaign" : "Finish campaign";
     el("campaign-work-close").hidden = !writable;
@@ -207,39 +224,6 @@ export function mountCampaignWorkspace(root, me, drafts, packages, offline) {
     drafts.pauseStarts(offlineContextStale);
     drafts.updateExecution(execution);
   }
-  el("campaign-software-change").addEventListener("click", () => {
-    const form = el("campaign-software-form");
-    form.elements.branch.value = execution.branch;
-    form.elements.rcs_ref.value = "";
-    form.hidden = false;
-    form.elements.rcs_ref.focus();
-  });
-  el("campaign-software-cancel").addEventListener("click", () => { el("campaign-software-form").hidden = true; });
-  el("campaign-software-form").addEventListener("submit", async (event) => {
-    event.preventDefault();
-    const form = event.target;
-    let updated;
-    try {
-      updated = await request(`/campaign-executions/${execution.id}/context`, "PUT",
-        { revision: execution.revision, branch: form.elements.branch.value, rcs_ref: form.elements.rcs_ref.value });
-    } catch (error) {
-      message("campaign-work-status", `Software not changed: ${error.message}. Refresh the campaign and retry.`);
-      return;
-    }
-    execution = updated;
-    form.hidden = true;
-    try {
-      await offline.updateExecution(updated);
-      offlineContextStale = false;
-      drafts.pauseStarts(false);
-      message("campaign-work-status", "Software changed. Procedures you start from now on use it.");
-    } catch (error) {
-      offlineContextStale = true;
-      drafts.pauseStarts(true);
-      message("campaign-work-status", `Software changed on the server, but this device could not update its prepared campaign: ${error.message}. Refresh before starting another procedure.`);
-    }
-    paint();
-  });
   async function refresh() {
     if (!execution) return;
     const id = execution.id;
@@ -251,9 +235,15 @@ export function mountCampaignWorkspace(root, me, drafts, packages, offline) {
     }
     if (execution?.id !== id) return;
     execution = current;
-    await offline.updateExecution(current);
-    offlineContextStale = false;
-    drafts.pauseStarts(false);
+    try {
+      await offline.updateExecution(current);
+      offlineContextStale = false;
+      drafts.pauseStarts(false);
+    } catch (error) {
+      offlineContextStale = true;
+      drafts.pauseStarts(true);
+      throw error;
+    }
     paint();
     await offlineStatus();
   }
@@ -267,7 +257,8 @@ export function mountCampaignWorkspace(root, me, drafts, packages, offline) {
       if (index < 0) return;
       message("campaign-work-status", "");
       message("campaign-work-empty", "");
-      await drafts.select(definition.id, definition.definition.scenarios[index], definition.definition.manifest.scenarios[index], execution, refresh);
+      await drafts.select(definition.id, definition.definition.scenarios[index], definition.definition.manifest.scenarios[index], execution, refresh,
+        campaignOriginalSoftware(execution, definition));
       paint();
     } catch (error) { message("campaign-work-status", error.message); }
     finally { switching = false; paint(); }

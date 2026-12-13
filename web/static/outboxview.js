@@ -192,7 +192,7 @@ async function renderOutbox() {
           <span class="outbox-entry-procedure">${esc(r.procedure_ref || "(no procedure)")}</span>
         </div>
         <div class="outbox-entry-meta">
-          ${esc(r.repo || "")} ${esc(r.branch || "")} ${esc((r.rcs_ref || "").slice(0, 12))}
+          ${esc(r.repo || "")} <span class="commit-ref">${esc(r.branch || "")}</span> <span class="commit-ref">${esc((r.rcs_ref || "").slice(0, 12))}</span>
           &middot; written ${formatTime(entry.capturedAt)}${describeAge(entry)}
         </div>
         ${digests.length ? `<div class="outbox-entry-photos" data-digests="${esc(digests.join(","))}"></div>` : ""}

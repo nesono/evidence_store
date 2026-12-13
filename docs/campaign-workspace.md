@@ -30,8 +30,9 @@ one automatically. Use the [Vehicle feature tour](testing-campaign.md) for testi
 Opening a campaign shows one row per procedure in package order, with the latest
 state shown by a circle: grey outline for not started, yellow outline for in
 progress, solid green for PASS, solid red for FAIL, solid yellow for SKIPPED,
-and solid purple for ERROR. A pending retry takes precedence over the previous
-result; local completions remain in progress until synchronized. Hover or assistive
+and solid purple for ERROR. A draft containing only defaults remains Not started;
+it becomes In progress when saved data differs from those defaults. A pending retry
+takes precedence over the previous result; local completions remain in progress until synchronized. Hover or assistive
 technology exposes the state label. A procedure with checks also shows a bar and
 the number of assessed checks of its current attempt, e.g. 5/7: green passed, red
 failed, grey not run; the rest is still open. The API reports these counts as
@@ -49,8 +50,9 @@ Save draft, Reload draft and Finalize share one action row, with the current
 procedure state underneath. Finalize saves current entries before publishing evidence.
 
 Opening a procedure resumes its draft or displays its latest finalized attempt.
-An untouched procedure starts a draft for a writer. **Attempts and retry** contains
-history and the explicit retry action. Collaborators use one unfinished draft per
+An untouched procedure shows the current campaign software defaults without starting
+a draft; its first saved change starts the attempt. **Attempts and retry** contains
+history and retry actions. Collaborators use one unfinished draft per
 procedure per campaign; concurrent updates use revision checks. Attempts record
 their creator, last editor and finalizer. Saves attribute the source to the saving
 caller; finalization preserves that attribution and also records who finalized.
@@ -62,20 +64,27 @@ an earlier campaign.
 
 ## Software changes during a campaign
 
-When a fix is deployed during a campaign, **Change software** next to the
-campaign's software line takes a new branch and deployed revision. Attempts
-started from then on use it as their default; existing drafts and finalized
-attempts keep the software they were run with. Every change is recorded with
-the previous software, the actor and the time, and the latest one is shown
-under the software line. The execution's `context_changes` lists them newest
-first.
+The campaign header shows the repository, branch and revision from the imported
+package's product stamp. For legacy packages without one, it uses the earliest
+available campaign software context. Branch and deployed revision also stay visible
+in the attempt editor, outside the collapsed **Details** section. Fields that
+differ from the package's original branch or revision are highlighted yellow.
+**Change branch and revision** lets a tester set
+software defaults from the procedure they are working on; **Use for this run and
+future attempts** records the change on the campaign. With no results entered,
+the current draft and attempts started later use the new software.
 
-An attempt started before the latest change shows a hint with its old software.
-Repeating is optional: a draft without assessed checks offers **Use new
-software**, a draft with assessed checks offers **Close run and repeat with new
-software** (unassessed checks become NOT_EXECUTED, the run is finalized and a new
-attempt starts with the new software), and a finalized attempt offers **Repeat
-with new software**. Continuing without repeating keeps the old software.
+If the draft already has results, the confirmation keeps those results tied to
+the software they were recorded against. The campaign default changes for future
+attempts, while the current draft keeps its old branch and revision. The notice
+shows the campaign branch and revision; the Software under test box shows only
+when and who made the latest change. It offers **Close run and repeat with new
+software**: the old run is finalized with its recorded results and unanswered
+checks marked NOT_EXECUTED, and a clean attempt starts with the new software. The
+tester can also keep working on the old run. Finalized attempts are never rewritten.
+Software defaults are changed from the procedure's **Software under test** box.
+Every campaign change records the previous software, actor and time;
+`context_changes` lists changes newest first.
 
 ## Finish and reopen
 
@@ -119,12 +128,13 @@ Campaign executions use:
 
 Attempt save/finalize routes remain the same. Package listing also accepts `q`.
 Campaign reads require `evidence:read`; mutations require `evidence:write` and normal
-session CSRF checks. Product context is copied to new attempts as defaults;
-opening **Details** allows attempt-specific overrides. Overridden fields are
-highlighted in light yellow, including after saving and reopening. Restoring a
-default removes the highlight. Overrides do not change the campaign or subsequent
-attempts. Procedure identity and source permissions remain enforced. Location and
-Weather appear first; other default metadata is grouped inside Details.
+session CSRF checks. Product context is copied to new attempts as defaults.
+Ordinary attempt-specific software overrides do not change the campaign; use
+**Use for this run and future attempts** to update campaign defaults. Overridden
+fields are highlighted in light yellow, including after saving and reopening.
+Restoring a default removes the highlight. Procedure identity and source permissions
+remain enforced. Repository and other default metadata are grouped inside Details;
+Location and Weather appear first.
 Every attempt mutation locks its execution before the attempt; close cannot race
 with a new draft or silently discard another collaborator's saved work. Refresh
 after a lost close/reopen response to determine the authoritative state.

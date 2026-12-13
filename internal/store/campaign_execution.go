@@ -49,6 +49,7 @@ type CampaignProcedureProgress struct {
 	Title        string     `json:"title"`
 	Attempts     int        `json:"attempts"`
 	DraftID      *uuid.UUID `json:"draft_id,omitempty"`
+	DraftStarted bool       `json:"draft_started"`
 	LatestID     *uuid.UUID `json:"latest_id,omitempty"`
 	Result       string     `json:"result"`
 	// Checks counts the check outcomes of the current attempt (the unfinished
@@ -237,10 +238,28 @@ func (s *CampaignStore) executionProgress(ctx context.Context, e *CampaignExecut
 func executionProgress(ctx context.Context, q blobRefQuerier, e *CampaignExecution) error {
 	rows, err := q.Query(ctx, `SELECT d->'definition'->>'procedure_ref',d->'definition'->>'title',
  (SELECT count(*) FROM campaign_attempt WHERE execution_id=$1 AND procedure_ref=d->'definition'->>'procedure_ref'),
- (SELECT id FROM campaign_attempt WHERE execution_id=$1 AND procedure_ref=d->'definition'->>'procedure_ref' AND finalized_at IS NULL),
+ draft.id,
+ (draft.id IS NOT NULL AND (
+   COALESCE(draft.data->>'notes','') <> '' OR COALESCE(draft.data->>'result','') <> '' OR draft.data ? 'finished_at' OR
+   COALESCE(draft.data->>'repo','') IS DISTINCT FROM COALESCE(execution.repo,'') OR
+   COALESCE(draft.data->>'branch','') IS DISTINCT FROM COALESCE(execution.branch,'') OR
+   COALESCE(draft.data->>'rcs_ref','') IS DISTINCT FROM COALESCE(execution.rcs_ref,'') OR
+   COALESCE(draft.data->>'source','') IS DISTINCT FROM COALESCE(draft.owner,'') OR
+   COALESCE(draft.data->>'evidence_type','') IS DISTINCT FROM COALESCE(d->'definition'->'defaults'->>'evidence_type','') OR
+   COALESCE(draft.data->'metadata','{}'::jsonb) IS DISTINCT FROM
+     (COALESCE(d->'definition'->'defaults'->'metadata','{}'::jsonb) || jsonb_build_object('tags',COALESCE(d->'definition'->'defaults'->'tags','null'::jsonb))) OR
+   COALESCE(draft.data->'answers','{}'::jsonb) IS DISTINCT FROM answer_defaults.answers
+ )) AS draft_started,
  latest.id, COALESCE(latest.result,''),
  checks.total, checks.passed, checks.failed, checks.not_executed
- FROM campaign_package p CROSS JOIN LATERAL jsonb_array_elements(p.definition->'scenarios') WITH ORDINALITY AS defs(d,n)
+ FROM campaign_package p
+ JOIN campaign_execution execution ON execution.id=$1 AND execution.package_id=p.id
+ CROSS JOIN LATERAL jsonb_array_elements(p.definition->'scenarios') WITH ORDINALITY AS defs(d,n)
+ LEFT JOIN LATERAL (SELECT id,data,owner FROM campaign_attempt
+ WHERE execution_id=$1 AND procedure_ref=d->'definition'->>'procedure_ref' AND finalized_at IS NULL LIMIT 1) draft ON true
+ LEFT JOIN LATERAL (SELECT COALESCE(jsonb_object_agg(b->'field'->>'id',b->'field'->'default'),'{}'::jsonb) AS answers
+ FROM jsonb_array_elements(COALESCE(d->'procedure'->'blocks','[]'::jsonb)) b
+ WHERE b ? 'field' AND (b->'field') ? 'default' AND COALESCE(b->'field'->>'bind','')='') answer_defaults ON true
  LEFT JOIN LATERAL (SELECT id,data->>'result' AS result FROM campaign_attempt
  WHERE execution_id=$1 AND procedure_ref=d->'definition'->>'procedure_ref' AND finalized_at IS NOT NULL
  ORDER BY created_at DESC,id DESC LIMIT 1) latest ON true
@@ -261,7 +280,7 @@ func executionProgress(ctx context.Context, q blobRefQuerier, e *CampaignExecuti
 	for rows.Next() {
 		var p CampaignProcedureProgress
 		var c CheckProgress
-		if err := rows.Scan(&p.ProcedureRef, &p.Title, &p.Attempts, &p.DraftID, &p.LatestID, &p.Result,
+		if err := rows.Scan(&p.ProcedureRef, &p.Title, &p.Attempts, &p.DraftID, &p.DraftStarted, &p.LatestID, &p.Result,
 			&c.Total, &c.Passed, &c.Failed, &c.NotExecuted); err != nil {
 			return err
 		}

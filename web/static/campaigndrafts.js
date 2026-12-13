@@ -34,22 +34,34 @@ export function foldInstructionSections(container) {
 
 // What to offer when the campaign's software changed after an attempt started:
 // "repeat" a finalized attempt, "adopt" the new software in a draft without
-// recorded checks, or "close-and-repeat" a draft whose checks ran with the old
+// recorded results, or "close-and-repeat" a draft assessed on the old
 // software. Null when the attempt already uses the campaign's software or the
 // software never changed during the campaign. Repeating is always optional.
-export function softwareHint(attempt, execution, answeredChecks) {
+export function softwareHint(attempt, execution, hasResults) {
   const latest = execution?.context_changes?.[0];
-  if (!attempt || !latest || execution.closed_at) return null;
+  if (!attempt || attempt.local_complete || !latest || execution.closed_at) return null;
   const { branch = "", rcs_ref: rcsRef = "" } = attempt.data || {};
   if (branch === execution.branch && rcsRef === execution.rcs_ref) return null;
   if (new Date(attempt.created_at) > new Date(latest.changed_at)) return null;
-  const from = branch === execution.branch ? rcsRef : `${branch} · ${rcsRef}`;
-  const to = branch === execution.branch ? execution.rcs_ref : `${execution.branch} · ${execution.rcs_ref}`;
+  const campaignSoftware = { campaignBranch: execution.branch, campaignRevision: execution.rcs_ref };
   if (attempt.finalized_at)
-    return { kind: "repeat", text: `This run used ${from}; the campaign now uses ${to}.`, action: "Repeat with new software" };
-  if (!answeredChecks)
-    return { kind: "adopt", text: `Started with ${from}, nothing recorded yet; the campaign now uses ${to}.`, action: "Use new software" };
-  return { kind: "close-and-repeat", text: `Checks so far ran with ${from}; the campaign now uses ${to}. Continue here, or close this run and repeat the procedure.`, action: "Close run and repeat with new software" };
+    return { ...campaignSoftware, kind: "repeat", action: "Repeat with new software" };
+  if (!hasResults)
+    return { ...campaignSoftware, kind: "adopt", action: "Use new software" };
+  return { ...campaignSoftware, kind: "close-and-repeat", action: "Close run and repeat with new software" };
+}
+
+export function hasAssessedResults(data = {}, procedure = { blocks: [] }) {
+  if (data.result || data.notes?.trim() || data.metadata?.observations?.trim()) return true;
+  return procedure.blocks.some((block) => {
+    const control = block.check || block.field;
+    if (!control || block.field?.bind) return false;
+    const value = data.answers?.[control.id];
+    if (value === undefined || value === null || value === "") return false;
+    if (block.check) return !!value.outcome;
+    if (Object.hasOwn(control, "default") && JSON.stringify(value) === JSON.stringify(control.default)) return false;
+    return !Array.isArray(value) || value.length > 0;
+  });
 }
 
 export function draftControlsHTML(procedure, data, descriptionPath, assets) {
@@ -187,6 +199,8 @@ export function mountCampaignDrafts(root, me, offline) {
     dirty = false,
     // Set once the tester picks an overall result that differs from the one the checks imply.
     manualResult = false,
+    softwareEditing = false,
+    repeatSoftwareHint = null,
     startsPaused = false,
     busy = false,
     pendingCreate = null,
@@ -241,6 +255,31 @@ export function mountCampaignDrafts(root, me, offline) {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(data),
     });
+  function softwareContextChanged() {
+    return !!attempt && ["branch", "rcs_ref"].some((name) =>
+      form.elements.namedItem(name).value !== (attempt.data[name] || ""));
+  }
+  function softwareEditWouldRelabelResults(data) {
+    return !!context?.execution && softwareContextChanged() && hasAssessedResults(data, context.scenario.procedure);
+  }
+  function updateSoftwareControls() {
+    const writable = !!attempt && allowed && !attempt.finalized_at && !attempt.local_complete && !context?.execution?.closed_at;
+    for (const name of ["branch", "rcs_ref"])
+      form.elements.namedItem(name).readOnly = !softwareEditing || !writable || busy;
+    el("campaign-attempt-software-edit").hidden = softwareEditing;
+    el("campaign-attempt-software-edit").disabled = !writable || busy;
+    el("campaign-attempt-software-apply").hidden = !softwareEditing || !context?.execution;
+    let hasResults = false;
+    if (attempt) {
+      try { hasResults = hasAssessedResults(readDraftForm(form, attempt.data.answers), context?.scenario.procedure || { blocks: [] }); }
+      catch { hasResults = false; }
+    }
+    el("campaign-attempt-software-apply").textContent = hasResults ? "Use for future attempts" : "Use for this run and future attempts";
+    el("campaign-attempt-software-apply").disabled = !writable || busy;
+    el("campaign-attempt-software-cancel").hidden = !softwareEditing;
+    el("campaign-attempt-software-cancel").disabled = !writable || busy;
+    el("campaign-attempt-software-hint-action").disabled = !allowed || busy || attempt?.local_complete || !!context?.execution?.closed_at;
+  }
   function setBusy(value) {
     busy = value;
     const finalized = !!attempt?.finalized_at;
@@ -252,10 +291,12 @@ export function mountCampaignDrafts(root, me, offline) {
       "campaign-draft-reload",
     ])
       el(id).disabled = value;
+    el("campaign-attempt-start").hidden = !allowed || (!!context?.execution && !attempt?.finalized_at);
     el("campaign-attempt-start").disabled = value || startsPaused || !allowed || !!context?.execution?.closed_at;
     el("campaign-draft-save").disabled = value || readOnly;
     el("campaign-draft-finalize").disabled = value || readOnly;
     finishTime.lock(value || readOnly);
+    updateSoftwareControls();
     el("campaign-attempt-start").textContent = context?.execution
       ? (attempt?.finalized_at ? "Retry procedure" : "Continue / start attempt") : "Start new attempt";
   }
@@ -275,21 +316,24 @@ export function mountCampaignDrafts(root, me, offline) {
     attempt = row;
     pendingSave = null;
     pendingFinalize = null;
+    softwareEditing = false;
+    repeatSoftwareHint = null;
     dirty = false;
     const { scenario, entry } = context;
     el("campaign-draft-title").textContent =
       `${row.finalized_at ? "Finalized" : "Draft"}: ${scenario.definition.title}`;
-    el("campaign-draft-identity").textContent =
-      `${row.procedure_ref} · Started by ${row.owner}${row.updated_by ? ` · Last saved by ${row.updated_by}` : ""}${row.finalized_by ? ` · Finalized by ${row.finalized_by}` : ""}`;
+    el("campaign-draft-identity").textContent = row.provisional
+      ? `${row.procedure_ref} · Not started — showing current campaign software defaults.`
+      : `${row.procedure_ref} · Started by ${row.owner}${row.updated_by ? ` · Last saved by ${row.updated_by}` : ""}${row.finalized_by ? ` · Finalized by ${row.finalized_by}` : ""}`;
     for (const name of ["repo", "branch", "rcs_ref", "notes", "result"])
       form.elements.namedItem(name).value = row.data[name] || "";
     for (const radio of form.querySelectorAll('[name="result"]'))
       radio.checked = radio.value === row.data.result;
     manualResult = Boolean(row.data.result) && row.data.result !== derivedResult(scenario.procedure, row.data.answers || {});
-    manual.restore(row, scenario.definition, context.execution);
+    manual.restore(row, scenario.definition, context.execution, context.softwareBaseline);
     el("draft-software-context").querySelector("p").textContent = context.execution
-      ? "Defaults from this campaign. Overrides apply only to this attempt; changed fields are highlighted in yellow."
-      : "Reused from your last saved attempt. Confirm the actual deployed build.";
+      ? "Repository, evidence type, source, tags and custom metadata. Ordinary attempt overrides apply only to this attempt; use the software controls to change future campaign defaults."
+      : "Repository, evidence type, source, tags and custom metadata. Confirm the actual deployed build shown above.";
     if (context.execution && !row.finalized_at) {
       form.elements.namedItem("source").value = me.subject || "anonymous";
       form.elements.namedItem("source").readOnly = true;
@@ -309,7 +353,8 @@ export function mountCampaignDrafts(root, me, offline) {
         : row.local_error ? `Needs attention: ${row.local_error}`
           : row.local_complete ? "Completed locally, waiting to synchronize. Not yet server-confirmed evidence."
             : row.local_pending ? "Saved on this device, waiting to synchronize. This draft is not test evidence."
-              : `Saved on server · revision ${row.revision}. This draft is not test evidence.`,
+              : row.provisional ? (allowed ? "Not started. This procedure will appear in progress after you make a change." : "No saved attempt exists for this procedure.")
+                : `Saved on server · revision ${row.revision}. This draft is not test evidence.`,
     );
     el("campaign-draft-conflict").hidden = !row.local_error;
     el("campaign-conflict-help").textContent = row.local_create_failed
@@ -383,7 +428,7 @@ export function mountCampaignDrafts(root, me, offline) {
     setBusy(true);
     try {
       const prepared = ctx.execution && await offline?.prepared(ctx.execution.id);
-      const row = prepared ? await offline.start(ctx.execution.id, pendingCreate.procedure_ref)
+      const row = prepared ? await offline.start(ctx.execution.id, pendingCreate.procedure_ref, pendingCreate.id)
         : await send("/campaign-attempts", "POST", pendingCreate);
       if (context !== ctx) return;
       pendingCreate = null;
@@ -398,6 +443,44 @@ export function mountCampaignDrafts(root, me, offline) {
       setBusy(false);
     }
   }
+  async function adoptUnassessedCampaignSoftware() {
+    if (!attempt || !context?.execution || attempt.finalized_at || attempt.local_complete || attempt.local_error || context.execution.closed_at) return;
+    let data;
+    try { data = readDraftForm(form, attempt.data.answers); } catch { return; }
+    if (hasAssessedResults(data, context.scenario.procedure)) return;
+    const hint = softwareHint(attempt, context.execution, false);
+    if (hint?.kind !== "adopt") return;
+    const branch = context.execution.branch, rcs_ref = context.execution.rcs_ref;
+    form.elements.namedItem("branch").value = branch;
+    form.elements.namedItem("rcs_ref").value = rcs_ref;
+    attempt = { ...attempt, data: { ...attempt.data, branch, rcs_ref } };
+    softwareEditing = false;
+    manual.updateExecution(context.execution);
+    updateSoftwareControls();
+    syncSoftwareHint();
+    status("Current campaign software is shown. It will be saved with your next change.");
+  }
+
+  function showUnstarted() {
+    const { scenario, execution } = context;
+    const defaults = scenario.definition.defaults || {};
+    const data = {
+      repo: execution.repo || "", branch: execution.branch || "", rcs_ref: execution.rcs_ref || "",
+      notes: "", result: "", source: me.subject || "anonymous",
+      evidence_type: defaults.evidence_type || "",
+      metadata: { ...defaults.metadata, tags: defaults.tags || [] }, answers: {},
+    };
+    for (const { field } of scenario.procedure.blocks)
+      if (field && !field.bind && Object.hasOwn(field, "default")) data.answers[field.id] = structuredClone(field.default);
+    const id = crypto.randomUUID();
+    pendingCreate = { id, execution_id: execution.id, procedure_ref: scenario.definition.procedure_ref };
+    showAttempt({
+      id, execution_id: execution.id, procedure_ref: scenario.definition.procedure_ref,
+      owner: me.subject || "anonymous", revision: 0, created_at: new Date().toISOString(), data, provisional: true,
+    });
+    status("Not started. This procedure will appear in progress after you make a change.");
+  }
+
   async function resume(id) {
     if (busy) return;
     if (!await saveBeforeLeave()) return;
@@ -419,15 +502,24 @@ export function mountCampaignDrafts(root, me, offline) {
     } finally {
       setBusy(false);
     }
+    if (context === ctx && attempt?.id === id) await adoptUnassessedCampaignSoftware();
   }
   async function save(event) {
     event.preventDefault();
     if (!attempt || busy || attempt.finalized_at) return;
+    if (attempt.provisional && !dirty) {
+      status("Not started. This procedure will appear in progress after you make a change.");
+      return;
+    }
     let data;
     try {
       data = readDraftForm(form, attempt.data.answers);
     } catch (error) {
       status(error.message);
+      return;
+    }
+    if (softwareEditWouldRelabelResults(data)) {
+      status("This draft has results for its current software. Use the software controls to change future defaults without relabeling these results.");
       return;
     }
     setBusy(true);
@@ -452,6 +544,29 @@ export function mountCampaignDrafts(root, me, offline) {
       if (Number.isNaN(date.getTime()) || !/(Z|[+-]\d{2}:\d{2})$/.test(finished)) throw new Error("Correct the finish time and include a timezone before saving.");
       data.finished_at = finished;
     }
+    if (attempt.provisional) {
+      const create = pendingCreate || {
+        id: attempt.id, execution_id: context.execution.id,
+        procedure_ref: context.scenario.definition.procedure_ref,
+      };
+      let row;
+      if (context.execution && await offline?.prepared(context.execution.id)) {
+        row = create.localRow || await offline.start(context.execution.id, create.procedure_ref, create.id);
+        if (row.id !== create.id) throw new Error("Another draft already exists for this procedure. Refresh the campaign and reopen it before saving.");
+        create.localRow = row;
+        row = await offline.save(row, data);
+      } else {
+        row = await send("/campaign-attempts", "POST", create);
+        if (row.id !== create.id) throw new Error("Another draft already exists for this procedure. Refresh the campaign and reopen it before saving.");
+        if (!pendingSave || JSON.stringify(pendingSave.data) !== JSON.stringify(data)) {
+          pendingSave = {revision: row.revision, operation_id: crypto.randomUUID(), data};
+        }
+        await manual.prepare(data);
+        row = await send(`/campaign-attempts/${row.id}`, "PUT", pendingSave);
+      }
+      pendingCreate = null;
+      return row;
+    }
     if (isLocal()) return offline.save(attempt, data);
     if (!pendingSave || JSON.stringify(pendingSave.data) !== JSON.stringify(data)) {
       pendingSave = {revision: attempt.revision, operation_id: crypto.randomUUID(), data};
@@ -473,6 +588,10 @@ export function mountCampaignDrafts(root, me, offline) {
       data = readDraftForm(form, current.data.answers);
     } catch (error) {
       status(`Not saved: ${error.message}. Your entries remain here.`);
+      return false;
+    }
+    if (softwareEditWouldRelabelResults(data)) {
+      if (!background) status("This draft has results for its current software. Apply the campaign software change or cancel that change before navigating.");
       return false;
     }
     const snapshot = JSON.stringify(data);
@@ -577,17 +696,107 @@ export function mountCampaignDrafts(root, me, offline) {
     }
   }
 
-  function answeredChecks() {
-    return [...form.querySelectorAll('[data-type="check"]')].filter((select) => select.value).length;
-  }
-
   function syncSoftwareHint() {
-    const hint = allowed && context?.execution ? softwareHint(attempt, context.execution, answeredChecks()) : null;
+    let data = attempt?.data || {};
+    try { data = readDraftForm(form, attempt?.data.answers); } catch { /* use the saved snapshot */ }
+    const hasResults = hasAssessedResults(data, context?.scenario.procedure || { blocks: [] });
+    const forcedHint = repeatSoftwareHint && repeatSoftwareHint.branch === context?.execution?.branch && repeatSoftwareHint.rcs_ref === context?.execution?.rcs_ref
+      ? repeatSoftwareHint
+      : null;
+    const hint = allowed && context?.execution && !attempt?.finalized_at
+      ? forcedHint || softwareHint(attempt, context.execution, hasResults)
+      : null;
     el("campaign-software-hint").hidden = !hint;
+    const action = el("campaign-attempt-software-hint-action");
+    action.hidden = !hint;
     if (!hint) return;
     el("campaign-software-hint").dataset.kind = hint.kind;
-    el("campaign-software-hint-text").textContent = hint.text;
-    el("campaign-software-hint-action").textContent = hint.action;
+    el("campaign-software-hint-branch").textContent = hint.campaignBranch;
+    el("campaign-software-hint-revision").textContent = hint.campaignRevision;
+    action.textContent = hint.action;
+  }
+
+  async function applySoftwareDefaults() {
+    if (!attempt || !context?.execution || busy || !softwareEditing) return;
+    const proposed = {
+      branch: form.elements.namedItem("branch").value.trim(),
+      rcs_ref: form.elements.namedItem("rcs_ref").value.trim(),
+    };
+    if (!proposed.branch || !proposed.rcs_ref) {
+      status("Branch and deployed revision are required before changing campaign software.");
+      return;
+    }
+    let data;
+    try { data = readDraftForm(form, attempt.data.answers); }
+    catch (error) { status(`Not saved: ${error.message}`); return; }
+    const hasResults = hasAssessedResults(data, context.scenario.procedure);
+    const previousSoftware = { branch: attempt.data.branch || "", rcs_ref: attempt.data.rcs_ref || "" };
+    const needsRepeat = hasResults && (previousSoftware.branch !== proposed.branch || previousSoftware.rcs_ref !== proposed.rcs_ref);
+    if (hasResults && !confirm(
+      `This draft has results for ${previousSoftware.branch} · ${previousSoftware.rcs_ref}. Keep those results with that software and use ${proposed.branch} · ${proposed.rcs_ref} for future attempts? You can then close and repeat this procedure on the new software.`,
+    )) return;
+
+    if (hasResults) {
+      form.elements.namedItem("branch").value = attempt.data.branch || "";
+      form.elements.namedItem("rcs_ref").value = attempt.data.rcs_ref || "";
+      softwareEditing = false;
+      updateSoftwareControls();
+      let restored;
+      try { restored = readDraftForm(form, attempt.data.answers); } catch { restored = attempt.data; }
+      dirty = JSON.stringify(restored) !== JSON.stringify(attempt.data);
+      if (dirty && !await saveBeforeLeave()) {
+        form.elements.namedItem("branch").value = proposed.branch;
+        form.elements.namedItem("rcs_ref").value = proposed.rcs_ref;
+        softwareEditing = true;
+        updateSoftwareControls();
+        return;
+      }
+    }
+
+    const current = context.execution;
+    setBusy(true);
+    status("Updating campaign software defaults…");
+    try {
+      if (proposed.branch !== current.branch || proposed.rcs_ref !== current.rcs_ref) {
+        context.execution = await send(`/campaign-executions/${current.id}/context`, "PUT", {
+          revision: current.revision,
+          ...proposed,
+        });
+        await onChanged(); // refreshes the campaign and its prepared offline snapshot
+      }
+      setBusy(false);
+      softwareEditing = false;
+      updateSoftwareControls();
+      if (hasResults) {
+        if (needsRepeat) {
+          repeatSoftwareHint = {
+            branch: proposed.branch,
+            rcs_ref: proposed.rcs_ref,
+            campaignBranch: proposed.branch,
+            campaignRevision: proposed.rcs_ref,
+            kind: "close-and-repeat",
+            action: "Close run and repeat with new software",
+          };
+        } else repeatSoftwareHint = null;
+        refreshBlockers();
+        status(`Campaign defaults updated. This draft and its results remain on ${previousSoftware.branch} · ${previousSoftware.rcs_ref}. Use the software-change notice to close and repeat on the new version.`);
+        return;
+      }
+      repeatSoftwareHint = null;
+      form.elements.namedItem("branch").value = proposed.branch;
+      form.elements.namedItem("rcs_ref").value = proposed.rcs_ref;
+      dirty = true;
+      form.dispatchEvent(new Event("input", { bubbles: true }));
+      if (!await saveBeforeLeave()) return;
+      status("Software updated for this run and future attempts.");
+    } catch (error) {
+      setBusy(false);
+      form.elements.namedItem("branch").value = proposed.branch;
+      form.elements.namedItem("rcs_ref").value = proposed.rcs_ref;
+      softwareEditing = true;
+      updateSoftwareControls();
+      status(`Software defaults were not confirmed: ${error.message}. Refresh the campaign before continuing.`);
+    }
   }
 
   async function followSoftwareHint() {
@@ -668,6 +877,12 @@ export function mountCampaignDrafts(root, me, offline) {
 
   async function finalize() {
     if (!attempt || busy || attempt.finalized_at) return;
+    try {
+      if (softwareEditWouldRelabelResults(readDraftForm(form, attempt.data.answers))) {
+        status("This draft has results for its current software. Apply the campaign software change or cancel that change before finalizing.");
+        return;
+      }
+    } catch { /* the normal blocker path reports malformed input */ }
     if (manual.pending()) { status("Wait for pending lookups or attachments before finalizing."); return; }
     const issues = refreshBlockers();
     if (issues.length) {
@@ -713,8 +928,25 @@ export function mountCampaignDrafts(root, me, offline) {
       setBusy(false);
     }
   }
+  el("campaign-attempt-software-edit").addEventListener("click", () => {
+    if (!attempt || attempt.finalized_at || attempt.local_complete || context?.execution?.closed_at) return;
+    softwareEditing = true;
+    updateSoftwareControls();
+    form.elements.namedItem("branch").focus();
+  });
+  el("campaign-attempt-software-cancel").addEventListener("click", () => {
+    if (!attempt) return;
+    form.elements.namedItem("branch").value = attempt.data.branch || "";
+    form.elements.namedItem("rcs_ref").value = attempt.data.rcs_ref || "";
+    softwareEditing = false;
+    try { dirty = JSON.stringify(readDraftForm(form, attempt.data.answers)) !== JSON.stringify(attempt.data); } catch { dirty = true; }
+    updateSoftwareControls();
+    refreshBlockers();
+    if (dirty) scheduleLocalSave();
+  });
+  el("campaign-attempt-software-apply").addEventListener("click", applySoftwareDefaults);
   el("campaign-draft-finalize").addEventListener("click", finalize);
-  el("campaign-software-hint-action").addEventListener("click", followSoftwareHint);
+  el("campaign-attempt-software-hint-action").addEventListener("click", followSoftwareHint);
   el("campaign-attempt-start").addEventListener("click", start);
   el("campaign-attempt-refresh").addEventListener("click", () => listDrafts());
   el("campaign-attempt-prev").addEventListener("click", () =>
@@ -747,14 +979,19 @@ export function mountCampaignDrafts(root, me, offline) {
     if (attempt?.finalized_at) return;
     dirty = true;
     status("Unsaved changes — select Save draft to store them on the server.");
+    updateSoftwareControls();
     refreshBlockers();
     scheduleLocalSave();
   });
   function scheduleLocalSave() {
     clearTimeout(autosaveTimer);
-    if (!isLocal() || attempt.finalized_at || attempt.local_complete) return;
+    if ((!isLocal() && !attempt?.provisional) || attempt.finalized_at || attempt.local_complete) return;
     autosaveTimer = setTimeout(async () => {
-      if (!isLocal() || !dirty || busy || manual.pending()) return;
+      const preparedProvisional = attempt?.provisional && context?.execution && await offline?.prepared(context.execution.id);
+      if ((!isLocal() && !preparedProvisional) || !dirty || busy || manual.pending()) return;
+      try {
+        if (softwareEditWouldRelabelResults(readDraftForm(form, attempt.data.answers))) return;
+      } catch { /* a blocker reports the invalid edit when the user saves */ }
       await saveBeforeLeave({ background: true });
     }, 350);
   }
@@ -823,16 +1060,16 @@ export function mountCampaignDrafts(root, me, offline) {
     }
   });
   return {
-    async select(packageID, scenario, entry, execution = null, changed = () => {}) {
+    async select(packageID, scenario, entry, execution = null, changed = () => {}, softwareBaseline = null) {
       clearTimeout(autosaveTimer);
-      context = { packageID, scenario, entry, execution };
+      context = { packageID, scenario, entry, execution, softwareBaseline };
       onChanged = changed;
       pendingCreate = null;
       if (dialog.open) dialog.close();
       attempt = null;
       dirty = false;
       el("campaign-attempt-tools").hidden = !allowed && !execution;
-      el("campaign-attempt-start").hidden = !allowed;
+      el("campaign-attempt-start").hidden = !allowed || !!execution;
       dialog.classList.toggle("campaign-inline-attempt", !!execution);
       (execution ? el("campaign-work-editor") : dialogHome).append(dialog);
       (execution ? el("campaign-work-attempts") : toolsHome).append(el("campaign-attempt-tools"));
@@ -844,7 +1081,7 @@ export function mountCampaignDrafts(root, me, offline) {
         const progress = execution.procedures.find(p => p.procedure_ref === scenario.definition.procedure_ref);
         if (local) await resume(local.id);
         else if (progress?.draft_id || progress?.latest_id) await resume(progress.draft_id || progress.latest_id);
-        else if (!execution.closed_at) await start();
+        else if (!execution.closed_at) showUnstarted();
       }
     },
     saveBeforeLeave,
@@ -859,7 +1096,7 @@ export function mountCampaignDrafts(root, me, offline) {
         await listDrafts();
       }
     },
-    updateExecution(execution) { if (context?.execution?.id === execution.id) { context.execution = execution; setBusy(busy); syncSoftwareHint(); } },
+    updateExecution(execution) { if (context?.execution?.id === execution.id) { context.execution = execution; manual.updateExecution(execution); setBusy(busy); syncSoftwareHint(); } },
     pauseStarts(value) { startsPaused = value; setBusy(busy); },
     clear() {
       clearTimeout(autosaveTimer);

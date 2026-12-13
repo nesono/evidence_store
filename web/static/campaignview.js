@@ -73,7 +73,7 @@ export function packageInfoHTML(row) {
     <p class="campaign-scope">${row.definition.scenarios.length} procedures in this package. Importing does not start an execution.</p>
     <dl class="campaign-metadata">
       <dt>Campaign key</dt><dd>${esc(m.campaign.id)}</dd>
-      ${m.product ? `<dt>Product repository</dt><dd>${esc(m.product.repository)}</dd><dt>Build branch</dt><dd>${esc(m.product.branch)}</dd><dt>Product commit</dt><dd><code>${esc(m.product.commit)}</code></dd>` : '<dt>Product commit</dt><dd>Not recorded in this legacy package. Set the deployed revision when starting an execution.</dd>'}
+      ${m.product ? `<dt>Product repository</dt><dd>${esc(m.product.repository)}</dd><dt>Build branch</dt><dd><span class="commit-ref">${esc(m.product.branch)}</span></dd><dt>Product commit</dt><dd><code>${esc(m.product.commit)}</code></dd>` : '<dt>Product commit</dt><dd>Not recorded in this legacy package. Set the deployed revision when starting an execution.</dd>'}
       ${m.campaign.planned_location ? `<dt>Planned location</dt><dd>${esc(m.campaign.planned_location)}</dd>` : ""}
       ${m.campaign.planned_start ? `<dt>Planned start</dt><dd>${esc(m.campaign.planned_start)}</dd>` : ""}
       ${m.campaign.planned_end ? `<dt>Planned end</dt><dd>${esc(m.campaign.planned_end)}</dd>` : ""}

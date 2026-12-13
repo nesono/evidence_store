@@ -17,7 +17,7 @@
          change that needs both halves renders half-built until they reload.
          A new query is a new cache key: bump it (and SHELL and VERSION in
          sw.js) whenever this page and a stylesheet change together. -->
-    <link rel="stylesheet" href="app.css?v=62">
+    <link rel="stylesheet" href="app.css?v=66">
     <link rel="manifest" href="manifest.webmanifest">
     <link rel="icon" href="icon.svg" type="image/svg+xml">
     <!-- iOS reads this one, and only a PNG. Installing to the Home Screen is
@@ -115,7 +115,7 @@
             <section id="campaign-workspace" hidden>
                 <div class="campaign-toolbar"><button id="campaign-work-back" type="button" class="secondary outline">← Back</button><button id="campaign-work-refresh" type="button" class="secondary outline" title="Save current edits and reload campaign status and progress from the server">Refresh campaign</button><button id="campaign-work-close" type="button" class="secondary outline">Finish campaign</button><button id="campaign-work-prepare" type="button" class="secondary outline">Prepare offline</button><button id="campaign-work-sync" type="button" class="secondary outline">Synchronize local work</button></div>
                 <p id="campaign-offline-status" role="status"></p>
-                <div class="campaign-work-heading"><h2 id="campaign-work-title"></h2><span id="campaign-work-state" class="campaign-state-badge"></span></div><div class="campaign-work-software"><p id="campaign-work-context" class="commit-ref"></p><button id="campaign-software-change" type="button" class="secondary outline" hidden>Change software</button></div><form id="campaign-software-form" class="campaign-software-form" hidden><label>Branch <input name="branch" required autocomplete="off"></label><label>Deployed revision <input name="rcs_ref" required autocomplete="off"></label><button type="submit">Use for procedures started from now on</button><button id="campaign-software-cancel" type="button" class="secondary outline">Cancel</button></form><p id="campaign-software-history" class="campaign-software-history"></p><div id="campaign-work-progress"></div><p id="campaign-work-status" role="status"></p>
+                <div class="campaign-work-heading"><h2 id="campaign-work-title"></h2><span id="campaign-work-state" class="campaign-state-badge"></span></div><p id="campaign-work-context" class="commit-ref" title="Original product context from the campaign package"></p><div id="campaign-work-progress"></div><p id="campaign-work-status" role="status"></p>
                 <div class="campaign-work-layout">
                     <aside aria-label="Campaign procedures"><label>Find a procedure<input id="campaign-work-search" type="search" placeholder="Procedure title or reference"></label><ul id="campaign-work-procedures" class="campaign-run-list"></ul></aside>
                     <section>
@@ -207,16 +207,28 @@
                 <article>
                     <header><h2 id="campaign-draft-title">Attempt draft</h2></header>
                     <p id="campaign-draft-identity"></p>
-                    <p id="campaign-software-hint" class="campaign-software-hint" role="status" hidden><span id="campaign-software-hint-text"></span> <button id="campaign-software-hint-action" type="button" class="secondary"></button></p>
+                    <p id="campaign-software-hint" class="campaign-software-hint" role="status" hidden>Campaign branch: <code id="campaign-software-hint-branch" class="commit-ref"></code><br>Campaign revision: <code id="campaign-software-hint-revision" class="commit-ref"></code></p>
                     <form id="campaign-draft-form" novalidate>
+                        <section id="campaign-attempt-software" class="campaign-control" aria-label="Software under test">
+                            <h3>Software under test</h3>
+                            <p id="campaign-software-history" class="campaign-software-history"></p>
+                            <div class="grid">
+                                <label>Branch <small>(required to finalize)</small><input name="branch" type="text" aria-required="true" readonly></label>
+                                <label>Deployed revision <small>(required to finalize)</small><input name="rcs_ref" type="text" placeholder="Actual commit or release" aria-required="true" readonly></label>
+                            </div>
+                            <div class="test-log-tools">
+                                <button id="campaign-attempt-software-edit" type="button" class="secondary outline">Change branch and revision</button>
+                                <button id="campaign-attempt-software-apply" type="button" hidden>Use for this run and future attempts</button>
+                                <button id="campaign-attempt-software-cancel" type="button" class="secondary outline" hidden>Cancel</button>
+                                <button id="campaign-attempt-software-hint-action" type="button" class="secondary" hidden></button>
+                            </div>
+                        </section>
                         <fieldset id="campaign-draft-fields">
                             <details id="draft-software-context">
                                 <summary id="draft-software-summary">Details</summary>
-                                <p>Reused from your last saved attempt in this campaign. Confirm the actual deployed build; edit these values to override. Changes apply to this attempt and seed subsequent new attempts, never existing records.</p>
+                                <p>Repository, evidence type, source, tags and custom metadata. Branch and deployed revision are shown above. A saved attempt keeps its own software context; use the software controls to update campaign defaults for later attempts.</p>
                                 <div class="grid">
                                     <label>Repository <small>(required to finalize)</small><input name="repo" type="text" placeholder="org/repo" list="repos-list" aria-required="true"></label>
-                                    <label>Branch <small>(required to finalize)</small><input name="branch" type="text" aria-required="true"></label>
-                                    <label>Deployed revision <small>(required to finalize)</small><input name="rcs_ref" type="text" placeholder="Actual commit or release" aria-required="true"></label>
                                 </div>
                                 <div class="grid">
                                     <label>Procedure (fixed)<input name="procedure_ref" type="text" readonly></label>
