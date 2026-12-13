@@ -715,6 +715,12 @@ test("prepared software changes update defaults while showing the package baseli
   rows[0].definition.manifest.product = { repository: "https://example.org/package-product", branch: "package-branch", commit: "package-build" };
   const e = { id: crypto.randomUUID(), package_id: rows[0].id, name: "Software repeat smoke", repo: "vehicle", branch: "main", rcs_ref: "old-build", revision: 1 };
   executions.set(e.id, e);
+  const pending = {
+    id: crypto.randomUUID(), execution_id: e.id, procedure_ref: "patrol/check-1",
+    owner: "user:tester", revision: 1, created_at: "2026-10-24T09:15:23.123456Z",
+    data: { repo: "vehicle", branch: "main", rcs_ref: "old-build", notes: "", result: "", answers: {} },
+  };
+  attempts.set(pending.id, pending);
   await page.goto(`${base}/?campaign_execution=${e.id}#campaigns`);
   await page.waitFor(`document.getElementById('campaign-work-title').textContent === 'Software repeat smoke'`);
   assert.equal(await page.eval(`document.getElementById('campaign-work-context').textContent`), 'https://example.org/package-product · package-branch · package-build');
@@ -783,6 +789,17 @@ test("prepared software changes update defaults while showing the package baseli
   await page.waitFor(`!document.getElementById('campaign-work-sync').disabled`);
   const nextID = await page.eval(`document.querySelector('#campaign-attempt-list [data-attempt-id]').dataset.attemptId`);
   assert.equal(attempts.get(nextID).data.rcs_ref, 'next-build');
+
+  // A different procedure's existing, unassessed draft must adopt the latest
+  // campaign defaults when resumed, while still showing its package override.
+  await page.eval(`document.querySelector('#campaign-work-procedures [data-procedure="patrol/check-1"]').click()`);
+  await page.waitFor(`document.getElementById('campaign-draft-form').elements.procedure_ref.value === 'patrol/check-1' && document.getElementById('campaign-draft-status').textContent.includes('Unassessed draft updated to campaign software')`);
+  assert.equal(await page.eval(`document.getElementById('campaign-draft-form').elements.branch.value`), 'fix/brakes-next');
+  assert.equal(await page.eval(`document.getElementById('campaign-draft-form').elements.rcs_ref.value`), 'next-build');
+  assert.equal(await page.eval(`document.getElementById('campaign-draft-form').elements.branch.classList.contains('draft-overridden')`), true);
+  assert.equal(await page.eval(`document.getElementById('campaign-draft-form').elements.rcs_ref.classList.contains('draft-overridden')`), true);
+  assert.equal(pending.data.branch, 'fix/brakes-next');
+  assert.equal(pending.data.rcs_ref, 'next-build');
   assert.deepEqual(page.problems, []);
 });
 

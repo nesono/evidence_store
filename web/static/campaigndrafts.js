@@ -440,6 +440,22 @@ export function mountCampaignDrafts(root, me, offline) {
       setBusy(false);
     }
   }
+  async function adoptUnassessedCampaignSoftware() {
+    if (!attempt || !context?.execution || attempt.finalized_at || attempt.local_complete || attempt.local_error || context.execution.closed_at) return;
+    let data;
+    try { data = readDraftForm(form, attempt.data.answers); } catch { return; }
+    if (hasAssessedResults(data, context.scenario.procedure)) return;
+    const hint = softwareHint(attempt, context.execution, false);
+    if (hint?.kind !== "adopt") return;
+    form.elements.namedItem("branch").value = context.execution.branch;
+    form.elements.namedItem("rcs_ref").value = context.execution.rcs_ref;
+    softwareEditing = false;
+    updateSoftwareControls();
+    dirty = true;
+    form.dispatchEvent(new Event("input", { bubbles: true }));
+    if (await saveBeforeLeave()) status("Unassessed draft updated to campaign software.");
+  }
+
   async function resume(id) {
     if (busy) return;
     if (!await saveBeforeLeave()) return;
@@ -461,6 +477,7 @@ export function mountCampaignDrafts(root, me, offline) {
     } finally {
       setBusy(false);
     }
+    if (context === ctx && attempt?.id === id) await adoptUnassessedCampaignSoftware();
   }
   async function save(event) {
     event.preventDefault();
