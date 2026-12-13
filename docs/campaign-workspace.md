@@ -62,8 +62,12 @@ an earlier campaign.
 
 ## Software changes during a campaign
 
-Branch and deployed revision stay visible in the attempt editor, outside the
-collapsed **Details** section. **Change branch and revision** lets a tester set
+The campaign header shows the repository, branch and revision from the imported
+package's product stamp. For legacy packages without one, it uses the earliest
+available campaign software context. Branch and deployed revision also stay visible
+in the attempt editor, outside the collapsed **Details** section. Fields that
+differ from the package's original branch or revision are highlighted yellow.
+**Change branch and revision** lets a tester set
 software defaults from the procedure they are working on; **Use for this run and
 future attempts** records the change on the campaign. With no results entered,
 the current draft and attempts started later use the new software.

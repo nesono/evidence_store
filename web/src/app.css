@@ -4081,6 +4081,7 @@ label > .input-with-button {
 .campaign-control input, .campaign-control select, .campaign-control textarea { margin-block: 0.5rem; }
 .campaign-step-results { margin-top: 1.5rem; }
 .campaign-work-software { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; }
+.campaign-work-software #campaign-work-context { margin: 0; }
 .campaign-work-software #campaign-software-change { margin: 0; padding: 0.125rem 0.5rem; font-size: var(--text-sm); }
 .campaign-software-form { display: flex; flex-wrap: wrap; align-items: end; gap: 0.5rem; margin-block: 0.5rem; }
 .campaign-software-form label { display: flex; flex-direction: column; font-size: var(--text-sm); }

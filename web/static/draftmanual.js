@@ -107,7 +107,7 @@ export function mountDraftManual(
   let generation = 0,
     operations = 0;
   const requests = new Map();
-  let restoredID = null, defaultValues = {}, metadataDefaults = {};
+  let restoredID = null, defaultValues = {}, metadataDefaults = {}, softwareBaseline = null;
   const softwareDefaults = new Map();
   function highlightOverrides() {
     for (const [name, value] of Object.entries(defaultValues)) {
@@ -330,15 +330,16 @@ export function mountDraftManual(
     el("draft-weather-compose").hidden = true;
   });
   return {
-    restore(row, definition, execution = null) {
+    restore(row, definition, execution = null, baseline = null) {
       ++generation;
       if (!softwareDefaults.has(row.id)) softwareDefaults.set(row.id, {
         repo: row.data.repo || "", branch: row.data.branch || "", rcs_ref: row.data.rcs_ref || "",
       });
       const software = execution || softwareDefaults.get(row.id);
+      softwareBaseline = baseline;
       metadataDefaults = definition.defaults.metadata || {};
       defaultValues = {
-        repo: software.repo, branch: software.branch, rcs_ref: software.rcs_ref,
+        repo: software.repo, branch: baseline?.branch || software.branch, rcs_ref: baseline?.rcs_ref || software.rcs_ref,
         evidence_type: definition.defaults.evidence_type,
         source: execution && !row.finalized_at ? (me.subject || "anonymous") : row.owner,
         tags: (definition.defaults.tags || []).join(", "),
@@ -394,7 +395,12 @@ export function mountDraftManual(
     },
     updateExecution(execution) {
       if (!restoredID) return;
-      defaultValues = { ...defaultValues, repo: execution.repo, branch: execution.branch, rcs_ref: execution.rcs_ref };
+      defaultValues = {
+        ...defaultValues,
+        repo: execution.repo,
+        branch: softwareBaseline?.branch || execution.branch,
+        rcs_ref: softwareBaseline?.rcs_ref || execution.rcs_ref,
+      };
       highlightOverrides();
     },
     async prepare(data) {

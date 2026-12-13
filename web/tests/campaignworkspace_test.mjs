@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { campaignProgress, fuzzyMatch, procedureState, filteredProcedures, toggleProgressFilter, campaignProgressHTML, checkProgressHTML, softwareChangeText } from "../static/campaignworkspace.js";
+import { campaignProgress, campaignOriginalSoftware, fuzzyMatch, procedureState, filteredProcedures, toggleProgressFilter, campaignProgressHTML, checkProgressHTML, softwareChangeText } from "../static/campaignworkspace.js";
 
 test("campaign progress keeps skips and unfinished retries distinct from exercised procedures", () => {
   assert.deepEqual(campaignProgress([
@@ -11,6 +11,25 @@ test("campaign progress keeps skips and unfinished retries distinct from exercis
     { result: "" },
   ]), { total: 5, passed: 1, exercised: 2, skipped: 1, drafts: 2, unfinished: 3 });
 });
+test("the workspace baseline comes from the package, not its later campaign context", () => {
+  const execution = {
+    repo: "runtime/repo", branch: "main", rcs_ref: "new-build",
+    context_changes: [
+      { previous_branch: "release", previous_rcs_ref: "release-build" },
+      { previous_branch: "package-branch", previous_rcs_ref: "package-build" },
+    ],
+  };
+  const pkg = { definition: { manifest: { product: {
+    repository: "https://example.org/product", branch: "package-branch", commit: "package-build",
+  } } } };
+  assert.deepEqual(campaignOriginalSoftware(execution, pkg), {
+    repo: "https://example.org/product", branch: "package-branch", rcs_ref: "package-build",
+  });
+  assert.deepEqual(campaignOriginalSoftware(execution, { definition: { manifest: {} } }), {
+    repo: "runtime/repo", branch: "package-branch", rcs_ref: "package-build",
+  });
+});
+
 test("fuzzy procedure search accepts abbreviations, ignores case and treats symbols literally", () => {
   assert.equal(fuzzyMatch("Daily patrol / Display check", "dly dsp"), true);
   assert.equal(fuzzyMatch("Daily patrol", "PD"), false);

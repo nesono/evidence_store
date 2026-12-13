@@ -66,7 +66,8 @@
 // v60: one-row check outcomes, an overall result that follows from the checks, folded instruction details,
 //      check progress per procedure, software changes during a campaign.
 // v62: optional repeat of a procedure with the campaign's new software.
-const VERSION = "v62";
+// v63: align the campaign software header and use the package's original context.
+const VERSION = "v63";
 const SHELL_CACHE = `evidence-shell-${VERSION}`;
 
 // Everything the page needs before it can render anything at all. Adding a
@@ -77,7 +78,7 @@ const SHELL = [
   "/",
   "/index.html",
   // Queried to match index.html, which says why.
-  "/app.css?v=62",
+  "/app.css?v=63",
   "/app.js",
   "/blobref.js",
   "/access.js",

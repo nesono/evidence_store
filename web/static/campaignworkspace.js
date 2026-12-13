@@ -33,6 +33,19 @@ export function softwareChangeText(changes) {
   return `Changed ${when} by ${latest.actor}`;
 }
 
+// The workspace header remains the package's original product context. When a
+// legacy package has no product stamp, the oldest recorded campaign context is
+// the closest available original.
+export function campaignOriginalSoftware(execution, pkg) {
+  const product = pkg?.definition?.manifest?.product;
+  const original = execution.context_changes?.at(-1);
+  return {
+    repo: product?.repository || execution.repo,
+    branch: product?.branch || original?.previous_branch || execution.branch,
+    rcs_ref: product?.commit || original?.previous_rcs_ref || execution.rcs_ref,
+  };
+}
+
 export function procedureState(procedure, local) {
   if (local?.local_pending || procedure.draft_id) return { kind: "started", label: local?.local_complete ? "Completed locally, waiting to synchronize" : "In progress" };
   const results = { PASS: ["passed", "Passed"], FAIL: ["failed", "Failed"], SKIPPED: ["skipped", "Skipped"], ERROR: ["error", "Error"] };
@@ -184,7 +197,11 @@ export function mountCampaignWorkspace(root, me, drafts, packages, offline) {
     if (!execution) return;
     message("campaign-work-title", execution.name);
     message("campaign-work-state", execution.closed_at ? "Completed" : "Open");
-    message("campaign-work-context", `${execution.repo} · ${execution.branch} · ${execution.rcs_ref}`);
+    const originalSoftware = campaignOriginalSoftware(execution, definition);
+    message("campaign-work-context", `${originalSoftware.repo} · ${originalSoftware.branch} · ${originalSoftware.rcs_ref}`);
+    el("campaign-work-context").title = definition?.definition?.manifest?.product
+      ? "Original product context from the campaign package"
+      : "Original campaign context (the package has no product stamp)";
     message("campaign-software-history", softwareChangeText(execution.context_changes));
     el("campaign-software-change").hidden = !writable || !!execution.closed_at || localView;
     el("campaign-work-progress").innerHTML = campaignProgressHTML(execution, progressFilter, localAttempts);
@@ -272,7 +289,8 @@ export function mountCampaignWorkspace(root, me, drafts, packages, offline) {
       if (index < 0) return;
       message("campaign-work-status", "");
       message("campaign-work-empty", "");
-      await drafts.select(definition.id, definition.definition.scenarios[index], definition.definition.manifest.scenarios[index], execution, refresh);
+      await drafts.select(definition.id, definition.definition.scenarios[index], definition.definition.manifest.scenarios[index], execution, refresh,
+        campaignOriginalSoftware(execution, definition));
       paint();
     } catch (error) { message("campaign-work-status", error.message); }
     finally { switching = false; paint(); }

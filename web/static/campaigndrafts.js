@@ -328,7 +328,7 @@ export function mountCampaignDrafts(root, me, offline) {
     for (const radio of form.querySelectorAll('[name="result"]'))
       radio.checked = radio.value === row.data.result;
     manualResult = Boolean(row.data.result) && row.data.result !== derivedResult(scenario.procedure, row.data.answers || {});
-    manual.restore(row, scenario.definition, context.execution);
+    manual.restore(row, scenario.definition, context.execution, context.softwareBaseline);
     el("draft-software-context").querySelector("p").textContent = context.execution
       ? "Repository, evidence type, source, tags and custom metadata. Ordinary attempt overrides apply only to this attempt; use the software controls to change future campaign defaults."
       : "Repository, evidence type, source, tags and custom metadata. Confirm the actual deployed build shown above.";
@@ -990,9 +990,9 @@ export function mountCampaignDrafts(root, me, offline) {
     }
   });
   return {
-    async select(packageID, scenario, entry, execution = null, changed = () => {}) {
+    async select(packageID, scenario, entry, execution = null, changed = () => {}, softwareBaseline = null) {
       clearTimeout(autosaveTimer);
-      context = { packageID, scenario, entry, execution };
+      context = { packageID, scenario, entry, execution, softwareBaseline };
       onChanged = changed;
       pendingCreate = null;
       if (dialog.open) dialog.close();

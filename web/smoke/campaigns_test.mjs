@@ -710,12 +710,16 @@ test("prepared campaign survives offline reload, captures attachments and synchr
   assert.deepEqual(page.problems, []);
 });
 
-test("prepared software changes update the local context and queued repeats start after server confirmation", async () => {
+test("prepared software changes update defaults while showing the package baseline and highlighting overrides", async () => {
   role = "writer";
+  rows[0].definition.manifest.product = { repository: "https://example.org/package-product", branch: "package-branch", commit: "package-build" };
   const e = { id: crypto.randomUUID(), package_id: rows[0].id, name: "Software repeat smoke", repo: "vehicle", branch: "main", rcs_ref: "old-build", revision: 1 };
   executions.set(e.id, e);
   await page.goto(`${base}/?campaign_execution=${e.id}#campaigns`);
   await page.waitFor(`document.getElementById('campaign-work-title').textContent === 'Software repeat smoke'`);
+  assert.equal(await page.eval(`document.getElementById('campaign-work-context').textContent`), 'https://example.org/package-product · package-branch · package-build');
+  const softwareCenters = await page.eval(`['campaign-work-context', 'campaign-software-change'].map(id => { const r = document.getElementById(id).getBoundingClientRect(); return r.top + r.height / 2; })`);
+  assert.ok(Math.abs(softwareCenters[0] - softwareCenters[1]) < 2, 'software text and Change software button are vertically centered');
   await page.eval(`document.getElementById('campaign-work-prepare').click()`);
   await page.waitFor(`document.getElementById('campaign-offline-status').textContent.startsWith('Prepared ')`);
   await page.eval(`document.querySelector('#campaign-work-procedures [data-procedure="patrol/display"]').click()`);
@@ -726,6 +730,8 @@ test("prepared software changes update the local context and queued repeats star
     operator.value = 'Field tester'; operator.dispatchEvent(new Event('input', {bubbles:true}));
   })()`);
   await page.waitFor(`document.getElementById('campaign-draft-status').textContent.includes('Saved on this device')`);
+  assert.equal(await page.eval(`document.getElementById('campaign-draft-form').elements.branch.classList.contains('draft-overridden')`), true);
+  assert.equal(await page.eval(`document.getElementById('campaign-draft-form').elements.rcs_ref.classList.contains('draft-overridden')`), true);
   await page.eval(`(() => {
     document.getElementById('campaign-attempt-software-edit').click();
     const form = document.getElementById('campaign-draft-form');
@@ -748,6 +754,7 @@ test("prepared software changes update the local context and queued repeats star
   assert.equal(await page.eval(`document.getElementById('campaign-attempt-software').contains(document.getElementById('campaign-software-history'))`), true);
   assert.ok(!historyNotice.includes('fixed-build'));
   assert.equal(e.rcs_ref, 'fixed-build', 'future attempts use the new campaign default');
+  assert.equal(await page.eval(`document.getElementById('campaign-work-context').textContent`), 'https://example.org/package-product · package-branch · package-build', 'the campaign header keeps the package baseline');
   assert.equal(await page.eval(`document.getElementById('campaign-draft-form').elements.rcs_ref.value`), 'old-build', 'the assessed draft keeps its original software');
   assert.equal(await page.eval(`document.getElementById('campaign-draft-form').elements.branch.classList.contains('draft-overridden')`), true);
   assert.equal(await page.eval(`document.getElementById('campaign-draft-form').elements.rcs_ref.classList.contains('draft-overridden')`), true);
@@ -769,8 +776,8 @@ test("prepared software changes update the local context and queued repeats star
     document.getElementById('campaign-attempt-software-apply').click();
   })()`);
   await page.waitFor(`document.getElementById('campaign-draft-form').elements.rcs_ref.value === 'next-build' && document.getElementById('campaign-draft-status').textContent.includes('Software updated for this run and future attempts')`);
-  assert.equal(await page.eval(`document.getElementById('campaign-draft-form').elements.branch.classList.contains('draft-overridden')`), false);
-  assert.equal(await page.eval(`document.getElementById('campaign-draft-form').elements.rcs_ref.classList.contains('draft-overridden')`), false);
+  assert.equal(await page.eval(`document.getElementById('campaign-draft-form').elements.branch.classList.contains('draft-overridden')`), true);
+  assert.equal(await page.eval(`document.getElementById('campaign-draft-form').elements.rcs_ref.classList.contains('draft-overridden')`), true);
   assert.equal(e.rcs_ref, 'next-build', 'an unassessed draft adopts the software and future attempts use it');
   await page.eval(`document.getElementById('campaign-work-sync').click()`);
   await page.waitFor(`!document.getElementById('campaign-work-sync').disabled`);
