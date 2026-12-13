@@ -617,6 +617,8 @@ test("Details deliberately unlocks defaults and keeps overridden fields highligh
   assert.equal(await page.eval(`document.getElementById('campaign-attempt-software').nextElementSibling.id`), 'draft-software-context');
   assert.equal(await page.eval(`document.getElementById('draft-software-context').open`), false);
   assert.equal(await page.eval(`document.getElementById('campaign-draft-form').elements.branch.readOnly`), true);
+  assert.match(await page.eval(`getComputedStyle(document.getElementById('campaign-draft-form').elements.branch).fontFamily`), /ui-monospace|monospace/i);
+  assert.match(await page.eval(`getComputedStyle(document.getElementById('campaign-draft-form').elements.rcs_ref).fontFamily`), /ui-monospace|monospace/i);
   assert.equal(await page.eval(`document.getElementById('campaign-draft-form').elements.repo.readOnly`), true);
   await page.eval(`document.getElementById('draft-software-summary').click()`);
   await page.waitFor(`!document.getElementById('campaign-draft-form').elements.repo.readOnly`);

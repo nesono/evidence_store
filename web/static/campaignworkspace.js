@@ -50,7 +50,7 @@ export function campaignExecutionRows(campaigns) {
     const p = campaignProgress(c.procedures);
     const state = c.closed_at ? "Finalized" : "In progress";
     return `<tr class="campaign-execution-row"><td><button type="button" class="campaign-execution-name" data-execution="${esc(c.id)}"><span class="procedure-state procedure-state-${c.closed_at ? "passed" : "started"}" role="img" aria-label="${state}" title="${state}"></span><span>${esc(c.name)}</span></button></td>
-      <td>${campaignRepositoryHTML(c.repo)}</td><td>${esc(c.branch)}</td><td>${campaignCommitHTML(c.rcs_ref)}</td>
+      <td>${campaignRepositoryHTML(c.repo)}</td><td class="campaign-execution-branch">${esc(c.branch)}</td><td>${campaignCommitHTML(c.rcs_ref)}</td>
       <td class="campaign-progress-count">${p.exercised}/${p.total}</td><td class="campaign-progress-count">${p.passed}/${p.total}</td><td class="campaign-progress-count">${p.skipped}/${p.total}</td></tr>`;
   }).join("");
 }

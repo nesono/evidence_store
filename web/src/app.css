@@ -819,6 +819,11 @@ textarea {
   font-family: var(--font-mono);
 }
 
+/* Branches and revisions use a fixed-width face wherever the UI shows them. */
+:is(input[name="branch"], input[name="rcs_ref"], .col-branch, .campaign-execution-branch, .campaign-package-commit) {
+  font-family: var(--font-mono);
+}
+
 input:not([type="checkbox"], [type="radio"]), select, textarea {
   margin-bottom: var(--flow-space);
 }
