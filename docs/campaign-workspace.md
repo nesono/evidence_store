@@ -80,7 +80,7 @@ when and who made the latest change. It offers **Close run and repeat with new
 software**: the old run is finalized with its recorded results and unanswered
 checks marked NOT_EXECUTED, and a clean attempt starts with the new software. The
 tester can also keep working on the old run. Finalized attempts are never rewritten.
-Campaign-level **Change software** remains available from the workspace header.
+Software defaults are changed from the procedure's **Software under test** box.
 Every campaign change records the previous software, actor and time;
 `context_changes` lists changes newest first.
 

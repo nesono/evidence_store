@@ -203,7 +203,6 @@ export function mountCampaignWorkspace(root, me, drafts, packages, offline) {
       ? "Original product context from the campaign package"
       : "Original campaign context (the package has no product stamp)";
     message("campaign-software-history", softwareChangeText(execution.context_changes));
-    el("campaign-software-change").hidden = !writable || !!execution.closed_at || localView;
     el("campaign-work-progress").innerHTML = campaignProgressHTML(execution, progressFilter, localAttempts);
     el("campaign-work-close").textContent = execution.closed_at ? "Reopen campaign" : "Finish campaign";
     el("campaign-work-close").hidden = !writable;
@@ -223,39 +222,6 @@ export function mountCampaignWorkspace(root, me, drafts, packages, offline) {
     drafts.pauseStarts(offlineContextStale);
     drafts.updateExecution(execution);
   }
-  el("campaign-software-change").addEventListener("click", () => {
-    const form = el("campaign-software-form");
-    form.elements.branch.value = execution.branch;
-    form.elements.rcs_ref.value = "";
-    form.hidden = false;
-    form.elements.rcs_ref.focus();
-  });
-  el("campaign-software-cancel").addEventListener("click", () => { el("campaign-software-form").hidden = true; });
-  el("campaign-software-form").addEventListener("submit", async (event) => {
-    event.preventDefault();
-    const form = event.target;
-    let updated;
-    try {
-      updated = await request(`/campaign-executions/${execution.id}/context`, "PUT",
-        { revision: execution.revision, branch: form.elements.branch.value, rcs_ref: form.elements.rcs_ref.value });
-    } catch (error) {
-      message("campaign-work-status", `Software not changed: ${error.message}. Refresh the campaign and retry.`);
-      return;
-    }
-    execution = updated;
-    form.hidden = true;
-    try {
-      await offline.updateExecution(updated);
-      offlineContextStale = false;
-      drafts.pauseStarts(false);
-      message("campaign-work-status", "Software changed. Procedures you start from now on use it.");
-    } catch (error) {
-      offlineContextStale = true;
-      drafts.pauseStarts(true);
-      message("campaign-work-status", `Software changed on the server, but this device could not update its prepared campaign: ${error.message}. Refresh before starting another procedure.`);
-    }
-    paint();
-  });
   async function refresh() {
     if (!execution) return;
     const id = execution.id;

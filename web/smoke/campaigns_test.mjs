@@ -718,8 +718,8 @@ test("prepared software changes update defaults while showing the package baseli
   await page.goto(`${base}/?campaign_execution=${e.id}#campaigns`);
   await page.waitFor(`document.getElementById('campaign-work-title').textContent === 'Software repeat smoke'`);
   assert.equal(await page.eval(`document.getElementById('campaign-work-context').textContent`), 'https://example.org/package-product · package-branch · package-build');
-  const softwareCenters = await page.eval(`['campaign-work-context', 'campaign-software-change'].map(id => { const r = document.getElementById(id).getBoundingClientRect(); return r.top + r.height / 2; })`);
-  assert.ok(Math.abs(softwareCenters[0] - softwareCenters[1]) < 2, 'software text and Change software button are vertically centered');
+  assert.equal(await page.eval(`document.getElementById('campaign-software-change')`), null);
+  assert.equal(await page.eval(`document.getElementById('campaign-software-form')`), null);
   await page.eval(`document.getElementById('campaign-work-prepare').click()`);
   await page.waitFor(`document.getElementById('campaign-offline-status').textContent.startsWith('Prepared ')`);
   await page.eval(`document.querySelector('#campaign-work-procedures [data-procedure="patrol/display"]').click()`);
