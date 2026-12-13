@@ -69,7 +69,8 @@
 // v63: align the campaign software header and use the package's original context.
 // v64: carry updated campaign software into resumed unassessed drafts.
 // v65: show campaign defaults without starting a draft until the first change.
-const VERSION = "v65";
+// v66: suppress software-change prompts on finalized attempts.
+const VERSION = "v66";
 const SHELL_CACHE = `evidence-shell-${VERSION}`;
 
 // Everything the page needs before it can render anything at all. Adding a
@@ -80,7 +81,7 @@ const SHELL = [
   "/",
   "/index.html",
   // Queried to match index.html, which says why.
-  "/app.css?v=65",
+  "/app.css?v=66",
   "/app.js",
   "/blobref.js",
   "/access.js",

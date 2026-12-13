@@ -1001,3 +1001,30 @@ async function assertTableGeometry(phone) {
     assert.ok(phone ? row.height >= 44 : row.height < 34, 'row height should be touch-sized on phones and compact on desktop');
   }
 }
+
+test("finalized attempts do not show the software-change prompt", async () => {
+  role = "writer";
+  const e = {
+    id: crypto.randomUUID(), package_id: rows[0].id, name: "Finished software history",
+    repo: "vehicle", branch: "main", rcs_ref: "current-build", revision: 2,
+    context_changes: [{ branch: "main", rcs_ref: "current-build", previous_branch: "old-branch",
+      previous_rcs_ref: "old-build", actor: "user:tester", changed_at: "2026-12-13T18:00:00Z" }],
+  };
+  executions.set(e.id, e);
+  const old = {
+    id: crypto.randomUUID(), execution_id: e.id, procedure_ref: "patrol/display", owner: "user:tester",
+    revision: 3, created_at: "2026-12-13T17:00:00Z", finalized_at: "2026-12-13T17:30:00Z",
+    evidence_id: "old-evidence",
+    data: { repo: "vehicle", branch: "old-branch", rcs_ref: "old-build", notes: "", result: "PASS", answers: { status: { outcome: "PASS" } } },
+  };
+  attempts.set(old.id, old);
+  await page.goto(`${base}/?campaign_execution=${e.id}#campaigns`);
+  await page.waitFor(`document.getElementById('campaign-work-title').textContent === 'Finished software history'`);
+  await page.eval(`document.querySelector('#campaign-work-progress [data-progress-filter="exercised"]').click()`);
+  await page.waitFor(`document.querySelector('#campaign-work-procedures [data-procedure="patrol/display"]')`);
+  await page.eval(`document.querySelector('#campaign-work-procedures [data-procedure="patrol/display"]').click()`);
+  await page.waitFor(`document.getElementById('campaign-draft-dialog').open && document.getElementById('campaign-draft-title').textContent.startsWith('Finalized:')`);
+  assert.equal(await page.eval(`document.getElementById('campaign-software-hint').hidden`), true);
+  assert.equal(await page.eval(`document.getElementById('campaign-attempt-start').textContent`), 'Retry procedure');
+  assert.deepEqual(page.problems, []);
+});

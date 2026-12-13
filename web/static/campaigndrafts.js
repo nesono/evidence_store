@@ -703,7 +703,7 @@ export function mountCampaignDrafts(root, me, offline) {
     const forcedHint = repeatSoftwareHint && repeatSoftwareHint.branch === context?.execution?.branch && repeatSoftwareHint.rcs_ref === context?.execution?.rcs_ref
       ? repeatSoftwareHint
       : null;
-    const hint = allowed && context?.execution
+    const hint = allowed && context?.execution && !attempt?.finalized_at
       ? forcedHint || softwareHint(attempt, context.execution, hasResults)
       : null;
     el("campaign-software-hint").hidden = !hint;
