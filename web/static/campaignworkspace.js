@@ -2,11 +2,13 @@ import { API_BASE, apiFetchNoRedirect, esc, mayDo } from "./common.js";
 import { ONLINE, onConnectionChange } from "./offline.js";
 import { packageListHTML, copyPackageCommit, campaignRepositoryHTML, campaignCommitHTML } from "./campaignview.js";
 
+const hasStartedDraft = (procedure) => procedure.draft_started ?? !!procedure.draft_id;
+
 export function campaignProgress(procedures = []) {
   const passed = procedures.filter(p => p.result === "PASS").length;
   const exercised = procedures.filter(p => ["PASS", "FAIL", "ERROR"].includes(p.result)).length;
   const skipped = procedures.filter(p => p.result === "SKIPPED").length;
-  const drafts = procedures.filter(p => p.draft_id).length;
+  const drafts = procedures.filter(hasStartedDraft).length;
   return { total: procedures.length, passed, exercised, skipped, drafts,
     unfinished: procedures.filter(p => p.draft_id || !p.latest_id).length };
 }
@@ -47,7 +49,7 @@ export function campaignOriginalSoftware(execution, pkg) {
 }
 
 export function procedureState(procedure, local) {
-  if (local?.local_pending || procedure.draft_id) return { kind: "started", label: local?.local_complete ? "Completed locally, waiting to synchronize" : "In progress" };
+  if (local?.local_pending || hasStartedDraft(procedure)) return { kind: "started", label: local?.local_complete ? "Completed locally, waiting to synchronize" : "In progress" };
   const results = { PASS: ["passed", "Passed"], FAIL: ["failed", "Failed"], SKIPPED: ["skipped", "Skipped"], ERROR: ["error", "Error"] };
   if (results[procedure.result]) {
     const [kind, label] = results[procedure.result];
@@ -83,7 +85,7 @@ const progressCategories = [
 ];
 
 export function matchesProgress(procedure, category, local) {
-  if (category === "drafts") return !!(procedure.draft_id || local?.local_pending);
+  if (category === "drafts") return !!(hasStartedDraft(procedure) || local?.local_pending);
   if (category === "exercised") return ["PASS", "FAIL", "ERROR"].includes(procedure.result);
   if (category === "passed") return procedure.result === "PASS";
   if (category === "skipped") return procedure.result === "SKIPPED";

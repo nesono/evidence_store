@@ -291,6 +291,7 @@ export function mountCampaignDrafts(root, me, offline) {
       "campaign-draft-reload",
     ])
       el(id).disabled = value;
+    el("campaign-attempt-start").hidden = !allowed || (!!context?.execution && !attempt?.finalized_at);
     el("campaign-attempt-start").disabled = value || startsPaused || !allowed || !!context?.execution?.closed_at;
     el("campaign-draft-save").disabled = value || readOnly;
     el("campaign-draft-finalize").disabled = value || readOnly;
@@ -321,8 +322,9 @@ export function mountCampaignDrafts(root, me, offline) {
     const { scenario, entry } = context;
     el("campaign-draft-title").textContent =
       `${row.finalized_at ? "Finalized" : "Draft"}: ${scenario.definition.title}`;
-    el("campaign-draft-identity").textContent =
-      `${row.procedure_ref} · Started by ${row.owner}${row.updated_by ? ` · Last saved by ${row.updated_by}` : ""}${row.finalized_by ? ` · Finalized by ${row.finalized_by}` : ""}`;
+    el("campaign-draft-identity").textContent = row.provisional
+      ? `${row.procedure_ref} · Not started — showing current campaign software defaults.`
+      : `${row.procedure_ref} · Started by ${row.owner}${row.updated_by ? ` · Last saved by ${row.updated_by}` : ""}${row.finalized_by ? ` · Finalized by ${row.finalized_by}` : ""}`;
     for (const name of ["repo", "branch", "rcs_ref", "notes", "result"])
       form.elements.namedItem(name).value = row.data[name] || "";
     for (const radio of form.querySelectorAll('[name="result"]'))
@@ -351,7 +353,8 @@ export function mountCampaignDrafts(root, me, offline) {
         : row.local_error ? `Needs attention: ${row.local_error}`
           : row.local_complete ? "Completed locally, waiting to synchronize. Not yet server-confirmed evidence."
             : row.local_pending ? "Saved on this device, waiting to synchronize. This draft is not test evidence."
-              : `Saved on server · revision ${row.revision}. This draft is not test evidence.`,
+              : row.provisional ? (allowed ? "Not started. This procedure will appear in progress after you make a change." : "No saved attempt exists for this procedure.")
+                : `Saved on server · revision ${row.revision}. This draft is not test evidence.`,
     );
     el("campaign-draft-conflict").hidden = !row.local_error;
     el("campaign-conflict-help").textContent = row.local_create_failed
@@ -425,7 +428,7 @@ export function mountCampaignDrafts(root, me, offline) {
     setBusy(true);
     try {
       const prepared = ctx.execution && await offline?.prepared(ctx.execution.id);
-      const row = prepared ? await offline.start(ctx.execution.id, pendingCreate.procedure_ref)
+      const row = prepared ? await offline.start(ctx.execution.id, pendingCreate.procedure_ref, pendingCreate.id)
         : await send("/campaign-attempts", "POST", pendingCreate);
       if (context !== ctx) return;
       pendingCreate = null;
@@ -447,13 +450,35 @@ export function mountCampaignDrafts(root, me, offline) {
     if (hasAssessedResults(data, context.scenario.procedure)) return;
     const hint = softwareHint(attempt, context.execution, false);
     if (hint?.kind !== "adopt") return;
-    form.elements.namedItem("branch").value = context.execution.branch;
-    form.elements.namedItem("rcs_ref").value = context.execution.rcs_ref;
+    const branch = context.execution.branch, rcs_ref = context.execution.rcs_ref;
+    form.elements.namedItem("branch").value = branch;
+    form.elements.namedItem("rcs_ref").value = rcs_ref;
+    attempt = { ...attempt, data: { ...attempt.data, branch, rcs_ref } };
     softwareEditing = false;
+    manual.updateExecution(context.execution);
     updateSoftwareControls();
-    dirty = true;
-    form.dispatchEvent(new Event("input", { bubbles: true }));
-    if (await saveBeforeLeave()) status("Unassessed draft updated to campaign software.");
+    syncSoftwareHint();
+    status("Current campaign software is shown. It will be saved with your next change.");
+  }
+
+  function showUnstarted() {
+    const { scenario, execution } = context;
+    const defaults = scenario.definition.defaults || {};
+    const data = {
+      repo: execution.repo || "", branch: execution.branch || "", rcs_ref: execution.rcs_ref || "",
+      notes: "", result: "", source: me.subject || "anonymous",
+      evidence_type: defaults.evidence_type || "",
+      metadata: { ...defaults.metadata, tags: defaults.tags || [] }, answers: {},
+    };
+    for (const { field } of scenario.procedure.blocks)
+      if (field && !field.bind && Object.hasOwn(field, "default")) data.answers[field.id] = structuredClone(field.default);
+    const id = crypto.randomUUID();
+    pendingCreate = { id, execution_id: execution.id, procedure_ref: scenario.definition.procedure_ref };
+    showAttempt({
+      id, execution_id: execution.id, procedure_ref: scenario.definition.procedure_ref,
+      owner: me.subject || "anonymous", revision: 0, created_at: new Date().toISOString(), data, provisional: true,
+    });
+    status("Not started. This procedure will appear in progress after you make a change.");
   }
 
   async function resume(id) {
@@ -482,6 +507,10 @@ export function mountCampaignDrafts(root, me, offline) {
   async function save(event) {
     event.preventDefault();
     if (!attempt || busy || attempt.finalized_at) return;
+    if (attempt.provisional && !dirty) {
+      status("Not started. This procedure will appear in progress after you make a change.");
+      return;
+    }
     let data;
     try {
       data = readDraftForm(form, attempt.data.answers);
@@ -514,6 +543,29 @@ export function mountCampaignDrafts(root, me, offline) {
       const date = new Date(finished);
       if (Number.isNaN(date.getTime()) || !/(Z|[+-]\d{2}:\d{2})$/.test(finished)) throw new Error("Correct the finish time and include a timezone before saving.");
       data.finished_at = finished;
+    }
+    if (attempt.provisional) {
+      const create = pendingCreate || {
+        id: attempt.id, execution_id: context.execution.id,
+        procedure_ref: context.scenario.definition.procedure_ref,
+      };
+      let row;
+      if (context.execution && await offline?.prepared(context.execution.id)) {
+        row = create.localRow || await offline.start(context.execution.id, create.procedure_ref, create.id);
+        if (row.id !== create.id) throw new Error("Another draft already exists for this procedure. Refresh the campaign and reopen it before saving.");
+        create.localRow = row;
+        row = await offline.save(row, data);
+      } else {
+        row = await send("/campaign-attempts", "POST", create);
+        if (row.id !== create.id) throw new Error("Another draft already exists for this procedure. Refresh the campaign and reopen it before saving.");
+        if (!pendingSave || JSON.stringify(pendingSave.data) !== JSON.stringify(data)) {
+          pendingSave = {revision: row.revision, operation_id: crypto.randomUUID(), data};
+        }
+        await manual.prepare(data);
+        row = await send(`/campaign-attempts/${row.id}`, "PUT", pendingSave);
+      }
+      pendingCreate = null;
+      return row;
     }
     if (isLocal()) return offline.save(attempt, data);
     if (!pendingSave || JSON.stringify(pendingSave.data) !== JSON.stringify(data)) {
@@ -933,9 +985,10 @@ export function mountCampaignDrafts(root, me, offline) {
   });
   function scheduleLocalSave() {
     clearTimeout(autosaveTimer);
-    if (!isLocal() || attempt.finalized_at || attempt.local_complete) return;
+    if ((!isLocal() && !attempt?.provisional) || attempt.finalized_at || attempt.local_complete) return;
     autosaveTimer = setTimeout(async () => {
-      if (!isLocal() || !dirty || busy || manual.pending()) return;
+      const preparedProvisional = attempt?.provisional && context?.execution && await offline?.prepared(context.execution.id);
+      if ((!isLocal() && !preparedProvisional) || !dirty || busy || manual.pending()) return;
       try {
         if (softwareEditWouldRelabelResults(readDraftForm(form, attempt.data.answers))) return;
       } catch { /* a blocker reports the invalid edit when the user saves */ }
@@ -1016,7 +1069,7 @@ export function mountCampaignDrafts(root, me, offline) {
       attempt = null;
       dirty = false;
       el("campaign-attempt-tools").hidden = !allowed && !execution;
-      el("campaign-attempt-start").hidden = !allowed;
+      el("campaign-attempt-start").hidden = !allowed || !!execution;
       dialog.classList.toggle("campaign-inline-attempt", !!execution);
       (execution ? el("campaign-work-editor") : dialogHome).append(dialog);
       (execution ? el("campaign-work-attempts") : toolsHome).append(el("campaign-attempt-tools"));
@@ -1028,7 +1081,7 @@ export function mountCampaignDrafts(root, me, offline) {
         const progress = execution.procedures.find(p => p.procedure_ref === scenario.definition.procedure_ref);
         if (local) await resume(local.id);
         else if (progress?.draft_id || progress?.latest_id) await resume(progress.draft_id || progress.latest_id);
-        else if (!execution.closed_at) await start();
+        else if (!execution.closed_at) showUnstarted();
       }
     },
     saveBeforeLeave,

@@ -33,8 +33,10 @@ function executionView(e) {
   return { ...e, procedures: pkg.definition.scenarios.map(s => {
     const list = [...attempts.values()].filter(a => a.execution_id === e.id && a.procedure_ref === s.definition.procedure_ref).reverse();
     const draft = list.find(a => !a.finalized_at), latest = list.find(a => a.finalized_at);
+    const draftStarted = draft && (draft.data.notes?.trim() || draft.data.result || draft.data.repo !== e.repo ||
+      draft.data.branch !== e.branch || draft.data.rcs_ref !== e.rcs_ref || Object.keys(draft.data.answers || {}).length > 0);
     return { procedure_ref: s.definition.procedure_ref, title: s.definition.title, attempts: list.length,
-      draft_id: draft?.id, latest_id: latest?.id, result: latest?.data.result || "" };
+      draft_id: draft?.id, draft_started: !!draftStarted, latest_id: latest?.id, result: latest?.data.result || "" };
   }) };
 }
 const rows = Array.from({ length: 26 }, (_, i) => packageRow(`package-${i}`));
@@ -793,13 +795,27 @@ test("prepared software changes update defaults while showing the package baseli
   // A different procedure's existing, unassessed draft must adopt the latest
   // campaign defaults when resumed, while still showing its package override.
   await page.eval(`document.querySelector('#campaign-work-procedures [data-procedure="patrol/check-1"]').click()`);
-  await page.waitFor(`document.getElementById('campaign-draft-form').elements.procedure_ref.value === 'patrol/check-1' && document.getElementById('campaign-draft-status').textContent.includes('Unassessed draft updated to campaign software')`);
-  assert.equal(await page.eval(`document.getElementById('campaign-draft-form').elements.branch.value`), 'fix/brakes-next');
+  await page.waitFor(`document.getElementById('campaign-draft-form').elements.procedure_ref.value === 'patrol/check-1' && document.getElementById('campaign-draft-form').elements.branch.value === 'fix/brakes-next'`);
   assert.equal(await page.eval(`document.getElementById('campaign-draft-form').elements.rcs_ref.value`), 'next-build');
   assert.equal(await page.eval(`document.getElementById('campaign-draft-form').elements.branch.classList.contains('draft-overridden')`), true);
   assert.equal(await page.eval(`document.getElementById('campaign-draft-form').elements.rcs_ref.classList.contains('draft-overridden')`), true);
-  assert.equal(pending.data.branch, 'fix/brakes-next');
-  assert.equal(pending.data.rcs_ref, 'next-build');
+  assert.equal(pending.data.branch, 'main', 'opening the older draft does not persist the new branch');
+  assert.equal(pending.data.rcs_ref, 'old-build', 'opening the older draft does not persist the new revision');
+  assert.equal(pending.revision, 1);
+
+  await page.eval(`document.querySelector('#campaign-work-procedures [data-procedure="patrol/check-2"]').click()`);
+  await page.waitFor(`document.getElementById('campaign-draft-form').elements.procedure_ref.value === 'patrol/check-2' && document.getElementById('campaign-draft-status').textContent.includes('appear in progress after you make a change')`);
+  assert.equal(await page.eval(`document.getElementById('campaign-draft-form').elements.branch.value`), 'fix/brakes-next');
+  assert.equal(await page.eval(`document.getElementById('campaign-draft-form').elements.rcs_ref.value`), 'next-build');
+  assert.match(await page.eval(`document.querySelector('#campaign-work-procedures [data-procedure="patrol/check-2"]').title`), /Not started/);
+  assert.equal([...attempts.values()].some(a => a.execution_id === e.id && a.procedure_ref === 'patrol/check-2'), false, 'opening a fresh procedure creates no attempt');
+  await page.eval(`(() => { const notes = document.querySelector('#campaign-draft-form [name="notes"]'); notes.value = 'Begin this procedure'; notes.dispatchEvent(new Event('input', { bubbles: true })); document.getElementById('campaign-work-next').click(); })()`);
+  await page.waitFor(`document.getElementById('campaign-draft-form').elements.procedure_ref.value === 'patrol/check-3' && document.querySelector('#campaign-work-procedures [data-procedure="patrol/check-2"]').title.includes('In progress')`);
+  await page.eval(`document.getElementById('campaign-work-sync').click()`);
+  await page.waitFor(`!document.getElementById('campaign-work-sync').disabled && document.getElementById('campaign-offline-status').textContent.includes('0 attempts waiting')`);
+  const started = [...attempts.values()].find(a => a.execution_id === e.id && a.procedure_ref === 'patrol/check-2');
+  assert.equal(started.data.notes, 'Begin this procedure');
+  assert.ok(executionView(e).procedures.find(p => p.procedure_ref === 'patrol/check-2').draft_id);
   assert.deepEqual(page.problems, []);
 });
 

@@ -8,8 +8,9 @@ test("campaign progress keeps skips and unfinished retries distinct from exercis
     { result: "FAIL", latest_id: "b", draft_id: "retry" },
     { result: "SKIPPED", latest_id: "c" },
     { result: "", draft_id: "draft" },
+    { result: "", draft_id: "empty-draft", draft_started: false },
     { result: "" },
-  ]), { total: 5, passed: 1, exercised: 2, skipped: 1, drafts: 2, unfinished: 3 });
+  ]), { total: 6, passed: 1, exercised: 2, skipped: 1, drafts: 2, unfinished: 4 });
 });
 test("the workspace baseline comes from the package, not its later campaign context", () => {
   const execution = {
@@ -39,6 +40,7 @@ test("fuzzy procedure search accepts abbreviations, ignores case and treats symb
 
 test("procedure circles distinguish progress and every final outcome", () => {
   assert.equal(procedureState({}).kind, 'not-started');
+  assert.equal(procedureState({draft_id:'empty-draft', draft_started:false}).kind, 'not-started');
   assert.equal(procedureState({draft_id:'draft'}).kind, 'started');
   for (const [result, kind] of Object.entries({PASS:'passed',FAIL:'failed',SKIPPED:'skipped',ERROR:'error'})) {
     assert.equal(procedureState({result}).kind, kind);
@@ -65,6 +67,9 @@ test("progress filters include, exclude, toggle off, and combine with search", (
   assert.equal(toggleProgressFilter(included, "exercised", true), null);
   assert.deepEqual(refs(toggleProgressFilter(included, "passed")), ["a"]);
   assert.deepEqual(refs(null, "radio"), ["d"]);
+  const untouched = { procedure_ref: "untouched", title: "Untouched", draft_id: "empty", draft_started: false };
+  assert.deepEqual(filteredProcedures([untouched], "", { category: "drafts", inverted: false }), []);
+  assert.deepEqual(filteredProcedures([untouched], "", null).map(p => p.procedure_ref), ["untouched"]);
   assert.deepEqual(refs({category: "skipped", inverted: true}, "display"), ["a", "b"]);
   const local = new Map([["d", {local_pending: true}]]);
   assert.deepEqual(refs({category: "drafts", inverted: false}, "", local), ["a", "d"]);

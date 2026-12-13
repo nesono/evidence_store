@@ -30,8 +30,9 @@ one automatically. Use the [Vehicle feature tour](testing-campaign.md) for testi
 Opening a campaign shows one row per procedure in package order, with the latest
 state shown by a circle: grey outline for not started, yellow outline for in
 progress, solid green for PASS, solid red for FAIL, solid yellow for SKIPPED,
-and solid purple for ERROR. A pending retry takes precedence over the previous
-result; local completions remain in progress until synchronized. Hover or assistive
+and solid purple for ERROR. A draft containing only defaults remains Not started;
+it becomes In progress when saved data differs from those defaults. A pending retry
+takes precedence over the previous result; local completions remain in progress until synchronized. Hover or assistive
 technology exposes the state label. A procedure with checks also shows a bar and
 the number of assessed checks of its current attempt, e.g. 5/7: green passed, red
 failed, grey not run; the rest is still open. The API reports these counts as
@@ -49,8 +50,9 @@ Save draft, Reload draft and Finalize share one action row, with the current
 procedure state underneath. Finalize saves current entries before publishing evidence.
 
 Opening a procedure resumes its draft or displays its latest finalized attempt.
-An untouched procedure starts a draft for a writer. **Attempts and retry** contains
-history and the explicit retry action. Collaborators use one unfinished draft per
+An untouched procedure shows the current campaign software defaults without starting
+a draft; its first saved change starts the attempt. **Attempts and retry** contains
+history and retry actions. Collaborators use one unfinished draft per
 procedure per campaign; concurrent updates use revision checks. Attempts record
 their creator, last editor and finalizer. Saves attribute the source to the saving
 caller; finalization preserves that attribution and also records who finalized.
