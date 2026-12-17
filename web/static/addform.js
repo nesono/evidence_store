@@ -14,7 +14,7 @@ import { API_BASE, apiFetch, esc, formatTime } from "./common.js";
 import { parseUserDateTime } from "./datetime.js";
 import { renderMarkdown } from "./markdown.js";
 import { attachImageUploads, embedImages, hydrateImages } from "./images.js";
-import { fieldsToRestore, loadLastRun, rememberLastRun } from "./lastrun.js";
+import { clearRunFields, fieldsToRestore, loadLastRun, rememberLastRun } from "./lastrun.js";
 import { formatAccuracy, formatCoordinates, requestPosition } from "./location.js";
 import { composeWeather, describeReading, fetchWeather, weatherPoint } from "./weather.js";
 import { OFFLINE, connectionState } from "./offline.js";
@@ -215,17 +215,14 @@ async function queueEntry(entry, feedback, andAnother, form, err) {
 // resetFormForNext clears what belongs to the run just filed and keeps what
 // belongs to the sitting.
 //
-// Location and weather are deliberately kept: a tester filing several runs in a
-// row is still standing where they were, under the same sky, and looking both
-// up again for each one is how the fields stop being filled. The reading is an
-// hour wide, which is longer than a burst of manual records takes.
+// Location, weather, tags and custom metadata are deliberately kept: a tester
+// filing several runs in a row is still standing where they were, under the
+// same sky, describing the same setup, and typing all of it again for each one
+// is how the fields stop being filled. The reading is an hour wide, which is
+// longer than a burst of manual records takes.
 function resetFormForNext(form) {
-  const chosen = form.querySelector('[name="result"]:checked');
-  if (chosen) chosen.checked = false;
-  form.notes.value = "";
-  form.observations.value = "";
+  clearRunFields(form);
   updateTestLogPreview();
-  document.getElementById("custom-fields-list").innerHTML = "";
 }
 // The queued record currently loaded back into the form, if any. Its token is
 // reused on submit, so correcting a record replaces it rather than filing a

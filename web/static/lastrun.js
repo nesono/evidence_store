@@ -32,6 +32,15 @@ export function fieldsToRestore(saved, current) {
   return out;
 }
 
+// clearRunFields empties what belongs to one run after Submit & Add Another:
+// the result, the notes and the log. Everything else stays, including tags and
+// custom metadata, because the next run in a burst nearly always shares them.
+export function clearRunFields(form) {
+  for (const radio of form.querySelectorAll('[name="result"]')) radio.checked = false;
+  form.notes.value = "";
+  form.observations.value = "";
+}
+
 // Storage can refuse (a private window, a browser set to block site data) or
 // hold something that is not ours; neither may stop a record being filed.
 export function rememberLastRun(record, storage = globalThis.localStorage) {
