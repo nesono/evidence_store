@@ -22,6 +22,7 @@ import { newEntry } from "./outbox.js";
 import { setValue } from "./editing.js";
 import { updateUtcPreview } from "./utcpreview.js";
 import { refreshDatalists } from "./datalists.js";
+import { recordURL } from "./search.js";
 import { refreshMissing, showMissing } from "./formcheck.js";
 import { durabilityLevel, dropQueued, openOutbox, queueRecord, uploadPhotosOf } from "./outboxview.js";
 
@@ -161,7 +162,9 @@ async function submitEvidence(andAnother) {
     }
     refreshDatalists();
     if (andAnother) {
-      feedback.innerHTML = `<p class="feedback-ok">Created <code>${data.id}</code></p>`;
+      // A link rather than bare text, so the record just filed can be checked
+      // in Search. It opens in a new tab: this one is mid-sitting.
+      feedback.innerHTML = `<p class="feedback-ok">Created <a href="${esc(recordURL(data.id))}" target="_blank" rel="noopener"><code>${esc(data.id)}</code></a></p>`;
       resetFormForNext(form);
     } else {
       // Submit ends the sitting, and a weather line does not keep: it is a
