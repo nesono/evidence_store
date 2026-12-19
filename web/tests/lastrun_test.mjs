@@ -8,7 +8,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 
-import { LAST_RUN_KEY, fieldsToRestore, loadLastRun, pickLastRun, rememberLastRun } from "../static/lastrun.js";
+import { LAST_RUN_KEY, clearRunFields, fieldsToRestore, loadLastRun, pickLastRun, rememberLastRun } from "../static/lastrun.js";
 
 const memory = () => {
   const data = new Map();
@@ -51,4 +51,38 @@ test("storage that refuses, or holds something else, costs nothing", () => {
   assert.deepEqual(loadLastRun(corrupt), {});
   corrupt.setItem(LAST_RUN_KEY, "42");
   assert.deepEqual(loadLastRun(corrupt), {});
+});
+
+// A stand-in for the Add Result form: the fields Submit & Add Another touches,
+// plus the metadata it must leave alone.
+const addForm = () => {
+  const radios = ["PASS", "FAIL"].map(value => ({ name: "result", value, checked: value === "FAIL" }));
+  const field = value => ({ value });
+  const customRows = [{ key: "vehicle", value: "truck-7" }];
+  return {
+    radios, customRows,
+    notes: field("brake squeal"),
+    observations: field("## Log"),
+    tags: field("regression, vehicle"),
+    location: field("Test track 2"),
+    weather_conditions: field("Clear, 12 °C"),
+    querySelectorAll: sel => (sel === '[name="result"]' ? radios : []),
+  };
+};
+
+test("Add Another clears the run's result, notes and log", () => {
+  const form = addForm();
+  clearRunFields(form);
+  assert.ok(form.radios.every(r => !r.checked));
+  assert.equal(form.notes.value, "");
+  assert.equal(form.observations.value, "");
+});
+
+test("Add Another keeps tags, custom metadata, location and weather", () => {
+  const form = addForm();
+  clearRunFields(form);
+  assert.equal(form.tags.value, "regression, vehicle");
+  assert.deepEqual(form.customRows, [{ key: "vehicle", value: "truck-7" }]);
+  assert.equal(form.location.value, "Test track 2");
+  assert.equal(form.weather_conditions.value, "Clear, 12 °C");
 });
