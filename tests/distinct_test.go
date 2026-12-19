@@ -97,3 +97,19 @@ func TestDistinctRespectsLimit(t *testing.T) {
 
 	assert.Len(t, got.Values, 3)
 }
+
+func TestDistinctProcedureRef(t *testing.T) {
+	tag := uuid.New().String()[:8]
+	repo := "org/distinct_proc_" + tag
+	for _, proc := range []string{"manual/" + tag + "/a", "manual/" + tag + "/b", "manual/" + tag + "/a"} {
+		resp := postJSON(t, "/api/v1/evidence", makeEvidence(repo, "main", "ref1", proc, "src", model.ResultPass))
+		require.Equal(t, http.StatusCreated, resp.StatusCode)
+		resp.Body.Close()
+	}
+
+	resp := getJSON(t, "/api/v1/evidence/distinct?field=procedure_ref&q="+url.QueryEscape(tag))
+	require.Equal(t, http.StatusOK, resp.StatusCode)
+	got := decodeJSON[distinctResponse](t, resp)
+
+	assert.ElementsMatch(t, []string{"manual/" + tag + "/a", "manual/" + tag + "/b"}, got.Values)
+}

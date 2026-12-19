@@ -371,6 +371,12 @@ Another**, since a burst of records is made under one sky, and cleared by
 **Submit & Add Another** also moves **Finished at** on to the current time
 unless it was typed by hand.
 
+The **Procedure** box suggests procedures already in the store
+(`/evidence/distinct?field=procedure_ref`). Naming a procedure adds the custom
+keys of the last record filed for it, or else of the last record the same
+source filed to the repository, and fills empty values from it; such values are
+highlighted until edited, and typed values are never replaced.
+
 The request goes out from the server, never from the page: a form fill must not
 hand a tester's position to a third party, and an operator needs one place to
 see it, point it elsewhere, or stop it. The coordinates are coarsened to two

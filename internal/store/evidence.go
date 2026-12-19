@@ -398,6 +398,7 @@ var distinctFields = map[string]bool{
 	"repo":          true,
 	"evidence_type": true,
 	"source":        true,
+	"procedure_ref": true,
 }
 
 // Distinct returns up to `limit` distinct values for the given column,
