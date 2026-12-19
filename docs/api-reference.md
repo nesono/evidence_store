@@ -368,6 +368,9 @@ gets yesterday evening's weather. The line is retained by **Submit & Add
 Another**, since a burst of records is made under one sky, and cleared by
 **Submit**, since the next record filled in on that form could be days later.
 
+**Submit & Add Another** also moves **Finished at** on to the current time
+unless it was typed by hand.
+
 The request goes out from the server, never from the page: a form fill must not
 hand a tester's position to a third party, and an operator needs one place to
 see it, point it elsewhere, or stop it. The coordinates are coarsened to two
