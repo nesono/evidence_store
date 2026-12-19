@@ -226,7 +226,16 @@ async function queueEntry(entry, feedback, andAnother, form, err) {
 function resetFormForNext(form) {
   clearRunFields(form);
   updateTestLogPreview();
+  // The next run finished after the last one, so the finish time moves on to
+  // now, unless somebody typed it.
+  if (!finishedTyped) {
+    form.finished_at.value = formatTime(new Date().toISOString());
+    updateUtcPreview(form.finished_at);
+  }
 }
+
+// Whether the finish time was typed rather than filled in by the form.
+let finishedTyped = false;
 // The queued record currently loaded back into the form, if any. Its token is
 // reused on submit, so correcting a record replaces it rather than filing a
 // second copy of the same run.
@@ -444,6 +453,7 @@ export function mountAddForm({ subject = () => null } = {}) {
     list.appendChild(row);
     row.querySelector(".cf-key").focus();
   });
+  form.finished_at.addEventListener("input", () => { finishedTyped = true; });
 
   document.getElementById("test-log-preview-toggle").addEventListener("click", (e) => {
     const preview = document.getElementById("test-log-preview");
@@ -462,6 +472,7 @@ export function mountAddForm({ subject = () => null } = {}) {
     // back, and taking it back is what Cmd-Z is for (issue #83).
     setValue(input, formatTime(new Date().toISOString()));
     updateUtcPreview(input);
+    finishedTyped = false;
   });
 
   // --- Location ---

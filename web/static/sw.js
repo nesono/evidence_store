@@ -70,7 +70,8 @@
 // v64: carry updated campaign software into resumed unassessed drafts.
 // v65: show campaign defaults without starting a draft until the first change.
 // v66: suppress software-change prompts on finalized attempts.
-const VERSION = "v66";
+// v67: move the finish time on after Submit & Add Another.
+const VERSION = "v67";
 const SHELL_CACHE = `evidence-shell-${VERSION}`;
 
 // Everything the page needs before it can render anything at all. Adding a
