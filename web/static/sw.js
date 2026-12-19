@@ -72,7 +72,8 @@
 // v66: suppress software-change prompts on finalized attempts.
 // v67: move the finish time on after Submit & Add Another.
 // v68: suggest procedures and their custom keys on Add Result.
-const VERSION = "v68";
+// v69: show campaign instructions at full height.
+const VERSION = "v69";
 const SHELL_CACHE = `evidence-shell-${VERSION}`;
 
 // Everything the page needs before it can render anything at all. Adding a
@@ -83,7 +84,7 @@ const SHELL = [
   "/",
   "/index.html",
   // Queried to match index.html, which says why.
-  "/app.css?v=68",
+  "/app.css?v=69",
   "/app.js",
   "/blobref.js",
   "/access.js",
