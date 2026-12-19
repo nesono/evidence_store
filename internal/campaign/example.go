@@ -10,6 +10,48 @@ import (
 	"strings"
 )
 
+// commonInstructions opens every example procedure. Real procedures are rarely
+// one paragraph: preparation, safety and reference material make them long, and
+// the example is long too so that campaign UX is tried against a realistic
+// length. The level-3 sections fold behind their headings in the runner.
+const commonInstructions = `## Before you start
+
+1. Confirm that the simulator workstation is on the bench network and that the product build shown on its start screen is the one this execution names.
+2. Reset the simulator to its default scene. A scene left over from an earlier case changes lighting, traffic and target placement.
+3. Check that the recording drive has at least 10 GB free. A recording that stops part way through cannot be used as evidence.
+4. Clear the event log so that it holds only this case's events.
+5. Make sure the observation point in the setup picture is unobstructed and that the display is readable from it.
+6. Note anything unusual about the setup in the test log before you begin, not afterwards.
+
+## Safety and reset
+
+- Keep the emergency stop within reach for the whole case, even in the simulator: the same rig drives the hardware-in-the-loop bench.
+- If the simulator freezes, do not restart it mid-case. Stop, record what happened, and file the attempt as ERROR.
+- After the case, return the simulator to its default scene and stop any recording that is still running.
+
+### Simulator reference
+
+The simulator runs at a fixed 50 Hz. Speeds are commanded in km/h and reported in km/h with one decimal. Distances are measured along the lane centre line from the marker to the vehicle's front axle. Timestamps in the event log are in UTC.
+
+Presets used by these cases:
+
+- **empty**: dry asphalt, friction 0.9, vehicle without payload.
+- **loaded**: dry asphalt, friction 0.9, 400 kg payload at the rear axle.
+- **day**: sun at 45°, no glare.
+- **dusk**: sun at 5°, low contrast.
+
+### Recording and evidence
+
+Recordings are written as one file per case. Export the recording, attach a representative screenshot to the test log, and link the exported file in an evidence field when the case asks for one. A screenshot without the build visible is weaker evidence than one with it.
+
+### When a result is unclear
+
+If a measurement lands exactly on a limit, repeat the case once and record both readings in the test log. If the two disagree, record the worse one and say so. Do not round a reading towards the limit.
+
+## This case
+
+`
+
 // ExamplePackage expands two small product-side matrices into concrete cases.
 // The runtime receives ordinary scenarios: every combination has a stable ref,
 // fixed parameters, its own answers and independent attempts/results.
@@ -33,7 +75,7 @@ func ExamplePackage(product ProductRevision, title ...string) (map[string][]byte
 			return err
 		}
 		files[base+"scenario.yaml"] = append(encoded, '\n') // JSON is a strict YAML subset.
-		files[base+"procedure.md"] = []byte("# " + title + "\n\n![Simulator setup](setup.png)\n\n" + strings.ReplaceAll(instructions, "~~~", "```") + "\n")
+		files[base+"procedure.md"] = []byte("# " + title + "\n\n![Simulator setup](setup.png)\n\n" + commonInstructions + strings.ReplaceAll(instructions, "~~~", "```") + "\n")
 		manifest.Scenarios = append(manifest.Scenarios, ScenarioEntry{ProcedureRef: ref, Path: base + "scenario.yaml"})
 		return nil
 	}

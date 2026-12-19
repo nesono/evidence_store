@@ -1899,6 +1899,9 @@ body > header .health-dot {
 .test-log > :last-child  { margin-bottom: 0; }
 #campaign-draft-controls > .test-log:empty { display: none; }
 #add-form .cf-value.cf-prefilled { background-color: #fff4c2; color: #362c10; }
+/* Campaign instructions show at full length: their details fold away, and a
+   second scroll area inside the page catches the wheel and the finger. */
+#campaign-draft-controls > .test-log { max-height: none; overflow: visible; }
 .test-log .instruction-section { margin-block: 0.5rem; }
 .test-log .instruction-section > summary { display: inline-flex; align-items: center; gap: 0.5rem; padding: 0.375rem 0.75rem; border: 1px solid var(--color-accent); border-radius: var(--radius-md); background: var(--color-ground); line-height: var(--leading-tight); }
 .test-log .instruction-section > summary::after { order: -1; float: none; margin: 0; }
