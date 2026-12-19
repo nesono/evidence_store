@@ -1,6 +1,6 @@
 # Vehicle Release Testing — Design
 
-Status: **Draft for review**
+Status: **Draft for review** — [#258](https://github.com/nesono/evidence_store/issues/258)
 
 ## 1. Problem
 
