@@ -163,7 +163,7 @@ func (h *EvidenceHandler) CreateBatch(w http.ResponseWriter, r *http.Request) {
 }
 
 // Distinct returns up to `limit` distinct values of a whitelisted field
-// (`repo`, `evidence_type`, `source`), optionally filtered by `q` substring.
+// (`repo`, `evidence_type`, `source`, `procedure_ref`), optionally filtered by `q` substring.
 // Powers the editable combo boxes in the UI.
 func (h *EvidenceHandler) Distinct(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()

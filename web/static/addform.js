@@ -22,6 +22,7 @@ import { newEntry } from "./outbox.js";
 import { setValue } from "./editing.js";
 import { updateUtcPreview } from "./utcpreview.js";
 import { refreshDatalists } from "./datalists.js";
+import { customMetadataOf, mergeCustomRows } from "./custommetadata.js";
 import { recordURL } from "./search.js";
 import { refreshMissing, showMissing } from "./formcheck.js";
 import { durabilityLevel, dropQueued, openOutbox, queueRecord, uploadPhotosOf } from "./outboxview.js";
@@ -232,6 +233,77 @@ function resetFormForNext(form) {
     form.finished_at.value = formatTime(new Date().toISOString());
     updateUtcPreview(form.finished_at);
   }
+  for (const value of document.querySelectorAll("#custom-fields-list .cf-prefilled")) value.classList.remove("cf-prefilled");
+}
+
+function customRows() {
+  return [...document.querySelectorAll(".custom-field-row")].map(row => ({
+    key: row.querySelector(".cf-key").value,
+    value: row.querySelector(".cf-value").value,
+    prefilled: row.querySelector(".cf-value").classList.contains("cf-prefilled"),
+  }));
+}
+
+function addCustomFieldRow({ key = "", value = "", prefilled = false } = {}) {
+  const list = document.getElementById("custom-fields-list");
+  const row = document.createElement("div");
+  row.className = "custom-field-row grid";
+  row.innerHTML = `
+    <input type="text" placeholder="key" class="cf-key" value="${esc(key)}">
+    <input type="text" placeholder="value" class="cf-value" value="${esc(value)}">
+    <button type="button" class="secondary outline cf-remove">&times;</button>
+  `;
+  const valueInput = row.querySelector(".cf-value");
+  if (prefilled) {
+    valueInput.classList.add("cf-prefilled");
+    valueInput.title = "Taken from the last record of this procedure; check it still applies";
+  }
+  valueInput.addEventListener("input", () => valueInput.classList.remove("cf-prefilled"));
+  row.querySelector(".cf-remove").addEventListener("click", () => row.remove());
+  list.appendChild(row);
+  return row;
+}
+
+// suggestCustomMetadata offers the custom keys and values of the last record
+// filed for this procedure, or else of the last one this tester filed to the
+// repository, so the first record of a sitting starts with the usual rows.
+async function suggestCustomMetadata(form) {
+  const procedure = form.procedure_ref.value.trim();
+  if (!procedure) return;
+  const latest = async (params) => {
+    const query = new URLSearchParams({ ...params, sort: "finished_at", order: "desc", limit: "5" });
+    const resp = await apiFetch(`${API_BASE}/evidence?${query}`);
+    if (!resp.ok) return null;
+    const { records = [] } = await resp.json();
+    return records.find(r => !r.metadata?.campaign) || null;
+  };
+  try {
+    let record = await latest({ procedure_ref: procedure });
+    const repo = form.repo.value.trim(), source = form.source.value.trim();
+    if (!record && repo && source) record = await latest({ repo, source });
+    if (!record || form.procedure_ref.value.trim() !== procedure) return;
+    const merged = mergeCustomRows(customRows(), customMetadataOf(record.metadata));
+    document.getElementById("custom-fields-list").replaceChildren();
+    merged.forEach(addCustomFieldRow);
+  } catch { /* suggestions are a convenience; offline they simply do not appear */ }
+}
+
+// Procedure suggestions follow what is typed, so a store with many procedures
+// does not ship all of them to every form.
+let procedureLookup;
+function suggestProcedures(input) {
+  clearTimeout(procedureLookup);
+  const typed = input.value.trim();
+  if (typed.length < 2) return;
+  procedureLookup = setTimeout(async () => {
+    try {
+      const query = new URLSearchParams({ field: "procedure_ref", q: typed, limit: "50" });
+      const resp = await apiFetch(`${API_BASE}/evidence/distinct?${query}`);
+      if (!resp.ok) return;
+      const { values = [] } = await resp.json();
+      document.getElementById("procedures-list").innerHTML = values.map(v => `<option value="${esc(v)}"></option>`).join("");
+    } catch { /* no suggestions offline */ }
+  }, 200);
 }
 
 // Whether the finish time was typed rather than filled in by the form.
@@ -441,19 +513,11 @@ export function mountAddForm({ subject = () => null } = {}) {
   // --- Custom metadata fields ---
 
   document.getElementById("add-custom-field").addEventListener("click", () => {
-    const list = document.getElementById("custom-fields-list");
-    const row = document.createElement("div");
-    row.className = "custom-field-row grid";
-    row.innerHTML = `
-      <input type="text" placeholder="key" class="cf-key">
-      <input type="text" placeholder="value" class="cf-value">
-      <button type="button" class="secondary outline cf-remove">&times;</button>
-    `;
-    row.querySelector(".cf-remove").addEventListener("click", () => row.remove());
-    list.appendChild(row);
-    row.querySelector(".cf-key").focus();
+    addCustomFieldRow().querySelector(".cf-key").focus();
   });
   form.finished_at.addEventListener("input", () => { finishedTyped = true; });
+  form.procedure_ref.addEventListener("input", () => suggestProcedures(form.procedure_ref));
+  form.procedure_ref.addEventListener("change", () => suggestCustomMetadata(form));
 
   document.getElementById("test-log-preview-toggle").addEventListener("click", (e) => {
     const preview = document.getElementById("test-log-preview");
