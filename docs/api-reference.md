@@ -242,6 +242,14 @@ than by what the uploader claims. SVG is refused: it is markup, and markup can
 carry script. An image pointing anywhere but this store renders as a link, never
 as an embed, so reading a log never fetches from a third party.
 
+The one exception is a setup drawing in a campaign package (see
+[campaign-package-format.md](campaign-package-format.md)). Import accepts an SVG
+asset only if it passes a strict check, and `GET` checks the whole document again
+before it serves it as `image/svg+xml` with `Content-Security-Policy:
+default-src 'none'; style-src 'unsafe-inline'; sandbox` and `Content-Disposition:
+attachment`. The UI shows it through `<img>`, where a browser never runs script.
+Uploading an SVG to `POST /api/v1/blobs` is still refused.
+
 **Where the bytes live.** `fs` (the default) keeps them in a directory, which is
 enough to run the server from a checkout. `s3` stores them in any S3-compatible
 object store; `docker compose up` runs versitygw and points the app at it. Select the

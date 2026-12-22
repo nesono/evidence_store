@@ -6,6 +6,8 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+
+	"github.com/nesono/evidence-store/internal/blob"
 )
 
 func validateFiles(files map[string][]byte) (*Package, error) {
@@ -104,7 +106,9 @@ func loadAssets(files map[string][]byte, description string, declared []string) 
 			return nil, fmt.Errorf("%s: missing or duplicate asset %q", description, asset)
 		}
 		if !slices.Contains([]string{"image/png", "image/jpeg", "image/gif", "image/webp"}, http.DetectContentType(data)) {
-			return nil, fmt.Errorf("%s: setup asset must be PNG, JPEG, GIF, or WebP", name)
+			if err := blob.CheckSVG(data); err != nil {
+				return nil, fmt.Errorf("%s: setup asset must be PNG, JPEG, GIF, WebP, or a static SVG drawing (%v)", name, err)
+			}
 		}
 		assets[name] = contentDigest(data)
 	}

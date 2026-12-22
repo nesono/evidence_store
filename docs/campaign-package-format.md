@@ -149,6 +149,16 @@ PNG, JPEG, GIF, and WebP, identified from their bytes. The validator checks medi
 type, not image decoding or visual correctness. Other local asset types are
 rejected in this first version. Test-result media are a separate execution concern.
 
+An SVG asset is accepted as a static drawing, for example an animated sketch of
+a scenario. It must be UTF-8 XML with an `svg` root in the SVG namespace and use
+only shapes, text, gradients, patterns, clipping, masks, markers, `use`, and SMIL
+animation (`animate`, `animateMotion`, `animateTransform`, `set`). Scripts,
+`style` elements, `foreignObject`, links, images, filters, event handler
+attributes, DOCTYPE and entity declarations, namespaces other than SVG and XLink,
+and any reference outside the document (`href` or `url()` other than `#id`) are
+rejected; animation may not change an `href` or an event handler. Editors that
+add their own namespaces need a plain SVG export.
+
 Procedures use the existing typed Markdown contract. Images must use
 `![label](assets/setup.png)` and name a declared local asset. Reference-style or
 other unsupported Markdown image syntax is rejected. Images inside fenced code
