@@ -106,3 +106,54 @@ func TestVideoUploadAndScopedPlayback(t *testing.T) {
 		t.Fatal("failed upload left an object", count)
 	}
 }
+
+// Campaign package import stores SVG drawings after blob.CheckSVG. They are
+// served as inert images; stored markup that does not pass the check is not.
+func TestStoredSVGIsServedInert(t *testing.T) {
+	store, err := blob.NewFS(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := NewBlobHandler(store, 8192)
+	router := chi.NewRouter()
+	router.Post("/api/v1/blobs", h.Upload)
+	router.Get("/api/v1/blobs/{ref}", h.Get)
+	put := func(doc string) blob.Digest {
+		digest, _, err := store.Put(context.Background(), strings.NewReader(doc))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return digest
+	}
+	get := func(digest blob.Digest) *httptest.ResponseRecorder {
+		w := httptest.NewRecorder()
+		router.ServeHTTP(w, httptest.NewRequest("GET", "/api/v1/blobs/"+string(digest), nil))
+		return w
+	}
+
+	drawing := `<svg xmlns="http://www.w3.org/2000/svg"><circle r="5"><animate attributeName="r" values="5;9" dur="1s"/></circle></svg>`
+	w := get(put(drawing))
+	if w.Code != 200 || w.Body.String() != drawing {
+		t.Fatal(w.Code, w.Body.String())
+	}
+	for header, want := range map[string]string{
+		"Content-Type":            "image/svg+xml",
+		"Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; sandbox",
+		"Content-Disposition":     "attachment",
+		"X-Content-Type-Options":  "nosniff",
+	} {
+		if got := w.Header().Get(header); got != want {
+			t.Fatalf("%s = %q, want %q", header, got, want)
+		}
+	}
+
+	if w := get(put(`<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>`)); w.Code != 500 {
+		t.Fatal("served scripted SVG", w.Code)
+	}
+
+	upload := httptest.NewRecorder()
+	router.ServeHTTP(upload, httptest.NewRequest("POST", "/api/v1/blobs", strings.NewReader(drawing)))
+	if upload.Code != http.StatusUnsupportedMediaType {
+		t.Fatal("test-log upload accepted SVG", upload.Code)
+	}
+}

@@ -391,6 +391,14 @@ func TestPackageAssets(t *testing.T) {
 	if _, _, err := BuildPackage(files); err == nil {
 		t.Fatal("accepted unsupported asset")
 	}
+	files[asset] = []byte(`<svg xmlns="http://www.w3.org/2000/svg"><circle r="5"><animate attributeName="r" values="5;9" dur="1s"/></circle></svg>`)
+	if _, _, err := BuildPackage(files); err != nil {
+		t.Fatalf("rejected static SVG drawing: %v", err)
+	}
+	files[asset] = []byte(`<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>`)
+	if _, _, err := BuildPackage(files); err == nil || !strings.Contains(err.Error(), "script") {
+		t.Fatalf("accepted scripted SVG or gave no reason: %v", err)
+	}
 }
 
 func TestTraceability(t *testing.T) {

@@ -137,13 +137,24 @@ func (h *BlobHandler) Get(w http.ResponseWriter, r *http.Request) {
 	// property of the bytes, and one answer is better than two that can drift.
 	// Bytes that no longer sniff as an embeddable media are not served at all.
 	contentType, _, err := blob.DetectMedia(head)
+	svg := false
 	if err != nil {
-		slog.Error("stored blob is not a servable media", "digest", digest)
-		writeError(w, http.StatusInternalServerError, "internal error")
-		return
+		// Only campaign package import stores SVG, after blob.CheckSVG. The whole
+		// document is checked again here, as the sniff above is for raster media.
+		if svg = h.checkStoredSVG(rc); !svg {
+			slog.Error("stored blob is not a servable media", "digest", digest)
+			writeError(w, http.StatusInternalServerError, "internal error")
+			return
+		}
+		contentType = blob.SVGMediaType
 	}
 
 	w.Header().Set("Content-Type", contentType)
+	if svg {
+		// Shown through <img>, an SVG never runs script. Opened directly, it would
+		// be a document of this origin; the sandbox and download keep it inert.
+		w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; sandbox")
+	}
 
 	w.Header().Set("ETag", etag)
 	if strings.HasPrefix(r.URL.Path, "/media/") {
@@ -154,13 +165,26 @@ func (h *BlobHandler) Get(w http.ResponseWriter, r *http.Request) {
 	// The type was decided here; a browser guessing a different one is exactly
 	// the hole the allowlist exists to close.
 	w.Header().Set("X-Content-Type-Options", "nosniff")
-	w.Header().Set("Content-Disposition", "inline")
+	if svg {
+		w.Header().Set("Content-Disposition", "attachment")
+	} else {
+		w.Header().Set("Content-Disposition", "inline")
+	}
 
 	if _, err := rc.Seek(0, io.SeekStart); err != nil {
 		writeError(w, http.StatusInternalServerError, "could not seek media")
 		return
 	}
 	http.ServeContent(w, r, string(digest), time.Time{}, rc)
+}
+
+// checkStoredSVG reports whether the whole blob is a static SVG drawing.
+func (h *BlobHandler) checkStoredSVG(rc io.ReadSeeker) bool {
+	if _, err := rc.Seek(0, io.SeekStart); err != nil {
+		return false
+	}
+	data, err := io.ReadAll(io.LimitReader(rc, blob.MaxSVGBytes+1))
+	return err == nil && blob.CheckSVG(data) == nil
 }
 
 const playbackLifetime = 15 * time.Minute
